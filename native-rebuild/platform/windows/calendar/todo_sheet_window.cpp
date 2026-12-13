@@ -563,7 +563,7 @@ struct TodoSheetWindow::Impl : std::enable_shared_from_this<Impl> {
         else if(target==window){
             const auto foot=Pixels({0,height-73,width,73},dpi);const auto brush=CreateSolidBrush(kFooter);FillRect(dc,&foot,brush);DeleteObject(brush);
             Text(dc,countdown?T(L"倒数日",L"Countdown"):existing?T(L"编辑任务",L"Edit task"):T(L"添加任务",L"Add task"),{24,22,width-100,26},dpi,19,kText,DT_LEFT,FW_BOLD);
-            if(!countdown)Text(dc,existing?T(L"保存后，日历、桌面清单和灵动岛会一起更新。",L"Changes appear in the calendar, desktop list and island together."):
+            if(!countdown)Text(dc,existing?T(L"保存后，日历和桌面清单会一起更新。",L"Changes appear in both the calendar and desktop list."):
                 T(L"把想做的事，安排进每一天。",L"Give the things you want to do a place in your days."),{24,52,width-88,16},dpi,12,kDim);
             Gdiplus::Graphics graphics(dc);Gdiplus::Pen pen(Gdiplus::Color(255,47,47,51),dpi/96.f);pen.SetDashStyle(Gdiplus::DashStyleDash);if(!countdown)graphics.DrawLine(&pen,0.f,84*dpi/96.f,width*dpi/96.f,84*dpi/96.f);
             pen.SetDashStyle(Gdiplus::DashStyleSolid);graphics.DrawLine(&pen,0.f,(height-73)*dpi/96.f,width*dpi/96.f,(height-73)*dpi/96.f);

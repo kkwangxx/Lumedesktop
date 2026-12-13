@@ -48,8 +48,8 @@ constexpr uint32_t SlotOf(uint32_t scope) {
 }
 struct Name { uint32_t scope; std::string_view key; };
 inline constexpr Name Names[]={
-    {Dock,"dock"},{DynamicIsland,"dynamicIsland"},{Calendar,"calendar"},{Notes,"notes"},
-    {Organizer,"organizer"},{Radial,"radial"},{Music,"music"},{Weather,"weather"},
+    {Dock,"dock"},{Calendar,"calendar"},
+    {Organizer,"organizer"},{Music,"music"},{Weather,"weather"},
     {Almanac,"almanac"},{Performance,"performance"},{TodayTodo,"todayTodo"},{Clock,"clock"},
     {Pomodoro,"pomodoro"},{Countdown,"countdown"},{Moments,"moments"},
 };

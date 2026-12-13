@@ -2,7 +2,7 @@
 // in material_api.h; Acrylic defaults follow acrylic_background.h.
 
 // The components with their own set (glass_scope.h); a page exists for some.
-export const glassComponents=['dock','dynamicIsland','calendar','notes','organizer','radial','music','weather','almanac','performance','todayTodo','clock','pomodoro','countdown','moments'];
+export const glassComponents=['dock','calendar','organizer','music','weather','almanac','performance','todayTodo','clock','pomodoro','countdown','moments'];
 
 // key: [min, max, step, default]
 export const glassRanges={

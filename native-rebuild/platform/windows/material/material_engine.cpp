@@ -103,6 +103,7 @@ struct GlassInstance {
   std::atomic<unsigned> revision{0};
   std::atomic<std::uint64_t> displayGeneration{0};
   std::atomic<HRESULT> lastError{S_OK};
+  std::atomic<bool> captureStalled{false};
   std::atomic<bool> sampleRequested{false};
   std::atomic<unsigned> samples{0};
   std::atomic<uint32_t> sampleColor{0};
@@ -1534,6 +1535,10 @@ bool InitializeAndRun(GlassInstance* glass) {
     interactionDirty = false;
     renderedRevision = revision;
     glass->frameReady = scene.Presentable();
+    if (scene.CaptureStalled() && !glass->captureStalled.exchange(true)) {
+      glass->lastError = HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+      LogNative("CaptureSourceStalled", glass->lastError);
+    }
     context->ClearState();
     contextLock.unlock();
     if (replacingCanvas) {

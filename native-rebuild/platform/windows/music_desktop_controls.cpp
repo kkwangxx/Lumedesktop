@@ -1,7 +1,5 @@
 #include "platform/windows/music_desktop_controls.h"
 #include "platform/windows/widget_ui/window_layer_policy.h"
-#include "platform/windows/music_metadata.h"
-#include "platform/windows/music_provider_http.h"
 #include "platform/windows/widget_ui/direct_write_tooltip.h"
 
 #include <windowsx.h>
@@ -173,112 +171,6 @@ std::vector<BYTE> ArtworkBytes(const std::string& value) {
     return bytes;
 }
 
-std::vector<BYTE> FetchCover(const music::Track& track, const music::auth::Cancelled& cancelled,
-                             const music::auth::Exchange& exchange = music::auth::SendHttp) {
-    if (cancelled && cancelled()) return {};
-    const auto& url = track.artwork;
-    if (url == "music-artwork:" + track.id && !track.source.empty() &&
-        track.source.size() <= 1024) {
-        const auto png = music::ReadMusicMetadata(Wide(track.source)).artworkPng;
-        return {png.begin(), png.end()};
-    }
-    if (!music::auth::PublicImageUrl(url) || url.empty()) return {};
-    music::auth::Provider provider;
-    const auto hostEnd = url.find_first_of("/?", 8);
-    const std::string_view host(url.data() + 8, hostEnd == url.npos ? url.size() - 8 : hostEnd - 8);
-    if (host == "p1.music.126.net" || host == "p2.music.126.net" ||
-        host == "p3.music.126.net" || host == "p4.music.126.net")
-        provider = music::auth::Provider::Netease;
-    else if (host == "y.gtimg.cn") provider = music::auth::Provider::QQ;
-    else if (host == "imge.kugou.com" || host == "imgessl.kugou.com")
-        provider = music::auth::Provider::Kugou;
-    else return {};
-    music::auth::HttpRequest request{provider, "GET", url, {}, {}, 1024 * 1024};
-    if (!music::auth::ValidHttpRequest(request)) return {};
-    try {
-        const auto response = exchange(request, cancelled);
-        if (response.status != 200 || response.body.size() > request.maxResponse ||
-            (response.contentType.compare(0, 9, "image/png") != 0 &&
-             response.contentType.compare(0, 10, "image/jpeg") != 0)) return {};
-        return {response.body.begin(), response.body.end()};
-    } catch (...) { return {}; }
-}
-
-class CoverWorker {
-public:
-    explicit CoverWorker(std::function<void()> wake) : wake_(std::move(wake)) {}
-    ~CoverWorker() { Stop(); }
-    void Request(const music::Track& track) {
-        std::lock_guard lock(mutex_);
-        if (stopping_ || track.artwork.empty()) return;
-        const auto key = track.artwork + '\0' + track.source;
-        if (key == key_) return;
-        if (!thread_.joinable()) thread_ = std::thread([this] { Run(); });
-        key_ = key;
-        ++revision_;
-        pending_ = track;
-        result_.reset();
-        ready_.notify_one();
-    }
-    void Cancel() {
-        std::lock_guard lock(mutex_);
-        ++revision_;
-        key_.clear(); pending_.reset(); result_.reset();
-    }
-    std::optional<std::vector<BYTE>> Take(const music::Track& track) {
-        std::lock_guard lock(mutex_);
-        if (!result_ || result_->first != track.artwork + '\0' + track.source) return {};
-        auto bytes = std::move(result_->second);
-        result_.reset();
-        return bytes;
-    }
-    void Stop() {
-        {
-            std::lock_guard lock(mutex_);
-            if (stopping_) return;
-            stopping_ = true; ++revision_;
-            pending_.reset(); result_.reset();
-        }
-        ready_.notify_one();
-        if (thread_.joinable()) thread_.join();
-    }
-private:
-    void Run() {
-        for (;;) {
-            music::Track track;
-            std::string key;
-            std::uint64_t revision = 0;
-            {
-                std::unique_lock lock(mutex_);
-                ready_.wait(lock, [this] { return stopping_ || pending_.has_value(); });
-                if (stopping_) return;
-                track = std::move(*pending_);
-                pending_.reset();
-                key = key_;
-                revision = revision_.load();
-            }
-            auto bytes = FetchCover(track, [this, revision] {
-                return stopping_.load() || revision_.load() != revision;
-            });
-            {
-                std::lock_guard lock(mutex_);
-                if (stopping_ || revision_ != revision) continue;
-                result_ = std::make_pair(std::move(key), std::move(bytes));
-            }
-            if (wake_) wake_();
-        }
-    }
-    std::function<void()> wake_;
-    std::mutex mutex_;
-    std::condition_variable ready_;
-    std::thread thread_;
-    std::optional<music::Track> pending_;
-    std::optional<std::pair<std::string, std::vector<BYTE>>> result_;
-    std::string key_;
-    std::atomic<bool> stopping_{false};
-    std::atomic<std::uint64_t> revision_{0};
-};
-
 std::shared_ptr<const WidgetBitmap> DecodeCover(const std::vector<BYTE>& bytes) {
     if (bytes.empty()) return {};
     ComPtr<IWICImagingFactory> factory;
@@ -400,6 +292,10 @@ public:
 } // namespace music_desktop_detail
 using namespace music_desktop_detail;
 
+std::shared_ptr<const WidgetBitmap> DecodeMediaArtwork(const std::string& value) {
+    return DecodeCover(ArtworkBytes(value));
+}
+
 MusicDesktopState ProjectMusicDesktopState(const music::MusicSnapshot& snapshot) {
     MusicDesktopState state;
     state.session = snapshot.session;
@@ -449,9 +345,8 @@ std::optional<ui::MusicPageCommand> MusicDesktopCommand(
 }
 
 struct MusicDesktopControls::Impl {
-    Impl(HINSTANCE instance, CommandHandler handler, WidgetHandler widgetHandler, WakeHandler wake)
-        : instance(instance), handler(std::move(handler)), widgetHandler(std::move(widgetHandler)),
-          coverWorker(std::move(wake)) {
+    Impl(HINSTANCE instance, CommandHandler handler, WidgetHandler widgetHandler, WakeHandler)
+        : instance(instance), handler(std::move(handler)), widgetHandler(std::move(widgetHandler)) {
         WidgetWindowPorts ports;
         ports.glassScope = lume::platform::windows::glass_scope::Music;
         ports.supportsNoMaterial = false;
@@ -574,7 +469,6 @@ struct MusicDesktopControls::Impl {
         currentTrack = snapshot.current;
         if (changedTrack) {
             changedCover=true;
-            coverBytes.clear();
             cover.reset();
             coverAttempted = false;
             metadataDirty = true;
@@ -589,19 +483,6 @@ struct MusicDesktopControls::Impl {
             changedCover=true;
             artworkData = nextArtwork;
             cover.reset(); coverAttempted = false; metadataDirty = true;
-        }
-        if (snapshot.current && state.canToggle && !accepted && window->Handle()) {
-            coverWorker.Request(*snapshot.current);
-            if (auto bytes = coverWorker.Take(*snapshot.current)) {
-                changedCover=true;
-                coverBytes = std::move(*bytes);
-                cover = DecodeCover(coverBytes);
-                coverAttempted = true;
-                metadataDirty = true;
-            }
-        } else if (!snapshot.current || !state.canToggle || accepted) {
-            coverWorker.Cancel();
-            coverBytes.clear();
         }
         if (state.title != published.title || state.artist != published.artist ||
             state.album != published.album || state.trackId != published.trackId) metadataDirty = true;
@@ -638,7 +519,6 @@ struct MusicDesktopControls::Impl {
         if (state.canToggle && artworkData.empty()) {
             // Update is called by the shell on a worker completion; Show starts
             // the current cover even when no playback notification follows.
-            if (currentTrack) coverWorker.Request(*currentTrack);
         }
         return true;
     }
@@ -674,8 +554,6 @@ struct MusicDesktopControls::Impl {
         if (tooltip) { DestroyWindow(tooltip); tooltip = nullptr; }
         if (window->Handle()) RemoveWindowSubclass(window->Handle(), WidgetProc, 1);
         window->Stop();
-        coverWorker.Cancel();
-        coverBytes.clear();
         cover.reset(); coverAttempted = false; focus = -1; hover = -1;
     }
     void Disable() {
@@ -757,7 +635,7 @@ struct MusicDesktopControls::Impl {
     }
     void Thumbnail() {
         Check(updater->put_Thumbnail(nullptr));
-        const auto bytes = artworkData.empty() ? coverBytes : ArtworkBytes(artworkData);
+        const auto bytes = ArtworkBytes(artworkData);
         // Decode once to reject oversized/malformed images before handing to Windows.
         if (!DecodeCover(bytes)) return;
         ComPtr<IStream> stream;
@@ -830,7 +708,6 @@ struct MusicDesktopControls::Impl {
     void Shutdown() {
         if (stopped) return;
         stopped = true; *alive = false;
-        coverWorker.Stop();
         Disable(); Hide();
         artworkData.clear(); handler = {}; widgetHandler = {}; state = {};
     }
@@ -922,7 +799,7 @@ struct MusicDesktopControls::Impl {
         if (stopped || !std::isfinite(w) || !std::isfinite(h) || w < 320 || h < 152) return;
         const auto layout = Arrange(w, h);
         if (!coverAttempted) {
-            cover = DecodeCover(artworkData.empty() ? coverBytes : ArtworkBytes(artworkData));
+            cover = DecodeCover(ArtworkBytes(artworkData));
             coverAttempted = true;
         }
         const auto art = layout.artwork;
@@ -973,8 +850,6 @@ struct MusicDesktopControls::Impl {
     MusicDesktopState state, published;
     std::string artworkData;
     std::optional<music::Track> currentTrack;
-    CoverWorker coverWorker;
-    std::vector<BYTE> coverBytes;
     std::shared_ptr<const WidgetBitmap> cover;
     std::array<std::wstring, 5> tooltipText;
     bool coverAttempted = false, metadataDirty = true, stopped = false;
@@ -996,37 +871,6 @@ struct MusicDesktopControls::Impl {
     HRESULT result = S_FALSE;
 };
 
-struct MusicCoverResolver::Impl {
-    explicit Impl(std::function<void()> wake) : worker(std::move(wake)) {}
-    CoverWorker worker;
-    std::string key, url;
-};
-MusicCoverResolver::MusicCoverResolver(std::function<void()> wake) : impl_(std::make_unique<Impl>(std::move(wake))) {}
-MusicCoverResolver::~MusicCoverResolver() { impl_->worker.Stop(); }
-std::string MusicCoverResolver::Resolve(const music::Track& track) {
-    if (track.artwork.rfind("data:image/", 0) == 0) return track.artwork;
-    if (track.artwork.empty()) return {};
-    const auto key = track.artwork + '\0' + track.source;
-    if (key == impl_->key) return impl_->url;
-    impl_->worker.Request(track);
-    const auto bytes = impl_->worker.Take(track);
-    if (!bytes) return {};
-    impl_->key = key;
-    impl_->url.clear();
-    DWORD length = 0;
-    if (!bytes->empty() && bytes->size() <= 2 * 1024 * 1024 &&
-        CryptBinaryToStringA(bytes->data(), static_cast<DWORD>(bytes->size()), CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF,
-                             nullptr, &length)) {
-        std::string text(length, '\0');
-        if (CryptBinaryToStringA(bytes->data(), static_cast<DWORD>(bytes->size()),
-                                 CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, text.data(), &length)) {
-            text.resize(length);
-            const bool png = bytes->size() > 4 && (*bytes)[0] == 0x89 && (*bytes)[1] == 'P';
-            impl_->url = std::string(png ? "data:image/png;base64," : "data:image/jpeg;base64,") + text;
-        }
-    }
-    return impl_->url;
-}
 
 MusicDesktopControls::MusicDesktopControls(HINSTANCE instance, CommandHandler callback,
                                             WidgetHandler widgetCallback, WakeHandler wake)

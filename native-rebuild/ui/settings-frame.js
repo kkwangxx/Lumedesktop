@@ -2,15 +2,8 @@ import {escapeHTML as h,titlebarBackIcon} from './dom.js';
 import {t} from './localization.js';
 import {lumeIcon} from './lume-icons.js';
 
-// All component settings use the island's sidebar frame; services and commands
-// remain owned by each component. Unfinished island pages stay out of navigation.
-export function settingsFrame({title,description,tab,body,status='',error=false,scope='',backLabel=t('返回组件列表','Back to widgets'),variant='',extraPages=[],navigationPages,pageTitle}) {
-  const island=variant==='island';
-  // Music, quick launch and clock are hidden for now;
-  // their routes still render a placeholder if reached directly.
-  const pages=navigationPages??(island?[
-    ['home',t('首页','Home')],['todo',t('待办','To-do')],['notifications',t('通知','Notifications')],['tools',t('工具','Tools')],['settings',t('设置','Settings')],['details',t('详情','Details')]
-  ]:[...extraPages,['settings',t('设置','Settings')],['details',t('详情','Details')]]);
+export function settingsFrame({title,description,tab,body,status='',error=false,scope='',backLabel=t('返回组件列表','Back to widgets'),extraPages=[],navigationPages,pageTitle}) {
+  const pages=navigationPages??[...extraPages,['settings',t('设置','Settings')],['details',t('详情','Details')]];
   const navigation=`<aside class="settings-side-nav" aria-label="${h(title)}">
     <button type="button" class="settings-side-nav__back settings-side-nav__back--titlebar" data-action="back" aria-label="${h(backLabel)}" title="${h(backLabel)}">${titlebarBackIcon}</button>
     <h1 class="settings-side-nav__title">${h(title)}</h1>
@@ -24,7 +17,7 @@ export function settingsFrame({title,description,tab,body,status='',error=false,
   // the page controller fills it in from the state.
   const heading=(pageTitle!==undefined||['settings','details'].includes(tab)?`<h1 class="settings-component-title">${h(pageTitle??title)}</h1>`:'')+
     (tab==='settings'&&instanceScopes.includes(scope)?settingsInstances(scope):'');
-  return `<div class="settings settings--sidebar${island?' settings--island':''}" data-settings-scope="${h(scope)}" aria-label="${h(title)}">${navigation}<div class="settings-card"><div class="settings-body" role="region" aria-label="${h(title)}${regionLabel}">${heading}${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
+  return `<div class="settings settings--sidebar" data-settings-scope="${h(scope)}" aria-label="${h(title)}">${navigation}<div class="settings-card"><div class="settings-body" role="region" aria-label="${h(title)}${regionLabel}">${heading}${body}</div><p role="${error?'alert':'status'}" class="status ${error?'error':''}" ${status?'':'hidden'}>${h(status)}</p></div></div>`;
 }
 
 // A row whose button shows a colour and opens the native colour picker:

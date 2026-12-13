@@ -24,21 +24,8 @@ MusicDesktopState ProjectMusicDesktopState(const music::MusicSnapshot&);
 std::optional<ui::MusicPageCommand> MusicDesktopCommand(
     const MusicDesktopState&, ui::MusicAction, double position = 0);
 
-// Resolves a track's cover (online URL or embedded local artwork) into a
-// data URL on a background worker, for surfaces that only draw data URLs.
-// UI-thread object; `wake` runs on the worker when a cover becomes ready.
-class MusicCoverResolver final {
-public:
-    explicit MusicCoverResolver(std::function<void()> wake);
-    ~MusicCoverResolver();
-    MusicCoverResolver(const MusicCoverResolver&) = delete;
-    MusicCoverResolver& operator=(const MusicCoverResolver&) = delete;
-    // Returns the cover as a data URL, or empty while it is being fetched.
-    std::string Resolve(const music::Track&);
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
+
+std::shared_ptr<const WidgetBitmap> DecodeMediaArtwork(const std::string& value);
 
 class MusicDesktopControls final {
 public:

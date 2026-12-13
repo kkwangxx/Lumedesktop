@@ -27,24 +27,7 @@ std::string GetAlmanacPreferencesPath();
 std::string GetTodayTodoPreferencesPath();
 std::string GetWeatherPreferencesPath();
 std::string GetOrganizerPreferencesPath();
-std::string GetRadialPreferencesPath();
 std::string GetDockPreferencesPath();
-std::string GetDynamicIslandPreferencesPath();
-std::string GetDesktopIconsPreferencesPath();
-std::string GetTaskbarPreferencesPath();
-std::string GetMinimizePreferencesPath();
-std::string GetMusicPreferencesPath();
-std::string GetMusicBackgroundRootPath();
-std::string GetMusicBackgroundPreferencesPath();
-std::string GetWallpaperRootPath();
-// Same, honouring a directory chosen in Settings (empty follows the program).
-std::string GetWallpaperRootPath(const std::string& preferred);
-// The wallpaper root for a program installed in programFolder (exposed for tests).
-std::string GetWallpaperRootPathFor(const std::wstring& programFolder);
-// Same, but an explicitly chosen directory wins when it can be written.
-std::string GetWallpaperRootPathFor(const std::wstring& programFolder, const std::string& preferred);
-// New profiles use <install>\Data when available. Existing profiles keep the
-// directory they actually used until the user chooses another one.
 std::string GetUserDataRootPath();
 // Returns an error code or the empty string on success. Choosing the current
 // directory cancels a previous request. Neither operation moves live files.
@@ -53,9 +36,6 @@ std::string PendingDataDirectory();
 // Moves the data folder to a pending choice before anything reads it; on failure
 // the previous folder stays in use and error explains why.
 bool ApplyPendingDataMove(std::string& error);
-bool ApplyPendingDataMoveFor(const std::wstring& programFolder, std::string& error);
 std::string GetApplicationSettingsPath();
-std::string GetDiagnosticsPath();
-std::string GetAccountRootPath();
 
 }  // namespace lume::platform::windows

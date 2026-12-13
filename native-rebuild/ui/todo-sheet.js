@@ -28,7 +28,7 @@ function markup(e,{standalone}){
   const names=colorNames();
   return `${standalone?'':'<div class="tb-sheet__scrim" data-tb-close></div>'}
     <form class="tb-sheet__panel" data-tb-form role="dialog" aria-modal="true" aria-label="${heading}" novalidate>
-      <header class="tb-sheet__head" ${standalone?'data-tb-drag':''}><div><h3>${heading}</h3><p>${e.id?t('保存后，日历、桌面清单和灵动岛会一起更新。','Changes appear in the calendar, desktop list and island together.'):t('把想做的事，安排进每一天。','Give the things you want to do a place in your days.')}</p></div>
+      <header class="tb-sheet__head" ${standalone?'data-tb-drag':''}><div><h3>${heading}</h3><p>${e.id?t('保存后，日历和桌面清单会一起更新。','Changes appear in both the calendar and desktop list.'):t('把想做的事，安排进每一天。','Give the things you want to do a place in your days.')}</p></div>
         <button type="button" class="tb-icon" data-tb-close aria-label="${t('关闭','Close')}"><svg viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button></header>
       <div class="tb-sheet__body">
         <input class="tb-sheet__title" data-tb-field="title" maxlength="500" placeholder="${t('输入任务名称','Task name')}" value="${h(e.title)}" autocomplete="off">

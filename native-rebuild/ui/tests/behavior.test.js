@@ -4,7 +4,6 @@ import { createBridge } from "../bridge.js";
 import {
   initialState,
   reduce,
-  searchCatalog,
   createVisibilityTimer,
   createClockPreviewTimer,
   createVisibilityCleanup,
@@ -16,8 +15,6 @@ test("bridge emits exact protocol strings and rejects outside the allowlist", ()
   const bridge = createBridge({ postMessage: (m) => sent.push(m) });
   assert.equal(bridge.send("ready"), true);
   assert.equal(bridge.send("window", "drag"), true);
-  assert.equal(bridge.send("window", "dropzone-local"), true);
-  assert.equal(bridge.send("window", "dropzone-none"), true);
   assert.equal(bridge.send("clock", "style", "insideDream"), true);
   assert.equal(bridge.send("clock", "enabled", false), true);
   for (const args of [
@@ -31,8 +28,6 @@ test("bridge emits exact protocol strings and rejects outside the allowlist", ()
   assert.deepEqual(sent, [
     "v1|ready",
     "v1|window|drag",
-    "v1|window|dropzone-local",
-    "v1|window|dropzone-none",
     "v1|clock|style|insideDream",
     "v1|clock|enabled|false",
   ]);
@@ -192,14 +187,10 @@ test("bridge validates inbound host data and removes its listener", () => {
 });
 test("unavailable bridge never pretends a setting was sent", () =>
   assert.equal(createBridge().send("clock", "enabled", true), false));
-test("navigation returns clock to widgets and widgets to desktop beauty", () => {
-  let s = reduce(initialState(), { type: "navigate", view: "desktopBeauty" });
-  s = reduce(s, { type: "navigate", view: "widgets" });
-  s = reduce(s, { type: "navigate", view: "clock" });
+test("returning from clock opens the desktop dashboard", () => {
+  let s = reduce(initialState(), { type: "navigate", view: "clock" });
   s = reduce(s, { type: "back" });
-  assert.equal(s.view, "widgets");
-  s = reduce(s, { type: "back" });
-  assert.equal(s.view, "desktopBeauty");
+  assert.equal(s.view, "home");
 });
 test("pending changes do not claim save until host acknowledgement", () => {
   let s = reduce(initialState(), {
@@ -230,19 +221,6 @@ test("pending changes do not claim save until host acknowledgement", () => {
     },
   });
   assert.equal(s.status, "saved");
-});
-test("carousel wraps and search matches case-insensitively", () => {
-  let s = reduce(initialState(), { type: "carousel", delta: -1, count: 10 });
-  assert.equal(s.slide, 9);
-  s = reduce(s, { type: "carousel", delta: 1, count: 10 });
-  assert.equal(s.slide, 0);
-  assert.deepEqual(
-    searchCatalog(
-      [{ title: "Mond", description: "时间" }, { title: "天气" }],
-      " mond ",
-    ),
-    [{ title: "Mond", description: "时间" }],
-  );
 });
 test("timers stop when native OR document surface is hidden and restart only when both visible", () => {
   let count = 0,

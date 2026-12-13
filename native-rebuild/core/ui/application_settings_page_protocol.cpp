@@ -31,18 +31,12 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
         ApplicationSettingsPageCommand command;
         bool hasValue = false;
         if (action == "snapshot") command.action = ApplicationSettingsAction::Snapshot;
-        else if (action == "checkUpdate") command.action = ApplicationSettingsAction::CheckUpdate;
-        else if (action == "downloadUpdate") command.action = ApplicationSettingsAction::DownloadUpdate;
-        else if (action == "installUpdate") command.action = ApplicationSettingsAction::InstallUpdate;
-        else if (action == "chooseWallpaperDirectory") command.action = ApplicationSettingsAction::ChooseWallpaperDirectory;
         else if (action == "chooseDataDirectory") command.action = ApplicationSettingsAction::ChooseDataDirectory;
         else if (action == "language") { command.action = ApplicationSettingsAction::Language; hasValue = true; }
         else if (action == "uiTheme") { command.action = ApplicationSettingsAction::UiTheme; hasValue = true; }
-        else if (action == "performanceSettings") { command.action = ApplicationSettingsAction::PerformanceSettings; hasValue = true; }
         else if (action == "chooseGame") command.action=ApplicationSettingsAction::ChooseGame;
         else if (action == "removeGame") { command.action=ApplicationSettingsAction::RemoveGame; hasValue=true; }
         else if (action == "autostart") { command.action = ApplicationSettingsAction::Autostart; hasValue = true; }
-        else if (action == "updateReminders") { command.action = ApplicationSettingsAction::UpdateReminders; hasValue = true; }
         else if (action == "interfaceScale") { command.action = ApplicationSettingsAction::InterfaceScale; hasValue = true; }
         else if (action == "previewInterfaceScale") { command.action = ApplicationSettingsAction::PreviewInterfaceScale; hasValue = true; }
         else return {};
@@ -60,26 +54,6 @@ std::optional<ApplicationSettingsPageCommand> ParseApplicationSettingsPageJson(s
             } else if (command.action == ApplicationSettingsAction::RemoveGame) {
                 if (!value.is_number_unsigned() || value>=16) return {};
                 command.gameIndex=value.get<unsigned>();
-            } else if (command.action == ApplicationSettingsAction::PerformanceSettings) {
-                if (!value.is_object() || value.size() != 8 ||
-                    !value.contains("fullscreenBehavior") || !value["fullscreenBehavior"].is_string() ||
-                    !value.contains("focusBehavior") || !value["focusBehavior"].is_string() ||
-                    !value.contains("batteryBehavior") || !value["batteryBehavior"].is_string() ||
-                    !value.contains("powerSaverBehavior") || !value["powerSaverBehavior"].is_string() ||
-                    !value.contains("remoteDesktopBehavior") || !value["remoteDesktopBehavior"].is_string() ||
-                    !value.contains("restartAfterLockScreen") || !value["restartAfterLockScreen"].is_boolean() ||
-                    !value.contains("displayPausePolicy") || !value["displayPausePolicy"].is_string() ||
-                    !value.contains("algorithm") || !value["algorithm"].is_string()) return {};
-                auto& settings = command.performanceSettings;
-                settings.fullscreenBehavior = value["fullscreenBehavior"].get<std::string>();
-                settings.focusBehavior = value["focusBehavior"].get<std::string>();
-                settings.batteryBehavior = value["batteryBehavior"].get<std::string>();
-                settings.powerSaverBehavior = value["powerSaverBehavior"].get<std::string>();
-                settings.remoteDesktopBehavior = value["remoteDesktopBehavior"].get<std::string>();
-                settings.restartAfterLockScreen = value["restartAfterLockScreen"].get<bool>();
-                settings.displayPausePolicy = value["displayPausePolicy"].get<std::string>();
-                settings.algorithm = value["algorithm"].get<std::string>();
-                if (!application_settings::IsValidPerformanceSettings(settings)) return {};
             } else if (command.action == ApplicationSettingsAction::InterfaceScale ||
                        command.action == ApplicationSettingsAction::PreviewInterfaceScale) {
                 if (!value.is_number_integer() || value < 50 || value > 75) return {};

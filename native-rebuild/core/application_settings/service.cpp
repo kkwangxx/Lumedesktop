@@ -4,13 +4,11 @@
 
 namespace lume::application_settings {
 Service::Service(IPreferencesFile& file, IStartupRegistration& startup, std::wstring executable,
-                 std::function<bool(const Preferences::PerformanceSettings&)> apply,
                  const Cancellation* cancellation, bool restoreStartup)
     : file_(file), startup_(startup), executable_(std::move(executable)), command_(StartupCommand(executable_)),
-      applyPerformanceSettings_(std::move(apply)), cancellation_(cancellation), restoreStartup_(restoreStartup) {}
+      cancellation_(cancellation), restoreStartup_(restoreStartup) {}
 void Service::RefreshError() {
-    state_.error = !performanceRuntimeError_.empty() ? performanceRuntimeError_
-        : !startupRuntimeError_.empty() ? startupRuntimeError_ : operationError_;
+    state_.error = !startupRuntimeError_.empty() ? startupRuntimeError_ : operationError_;
 }
 void Service::Fail(const char* error) { operationError_ = error; RefreshError(); ++state_.revision; }
 bool Service::ReadStartup(StartupEntry& entry) {
@@ -62,12 +60,6 @@ bool Service::Load() {
     else if (startupOk) { operationError_.clear(); RefreshError(); ++state_.revision; }
     return writable_ && startupOk;
 }
-bool Service::ApplyPerformanceSettings(const Preferences::PerformanceSettings& settings) noexcept {
-    try {
-        return applyPerformanceSettings_ && applyPerformanceSettings_(settings);
-    }
-    catch (...) { return false; }
-}
 bool Service::Restore() {
     if (cancellation_ && cancellation_->cancelled) { Fail("cancelled"); return false; }
     LoadPreferences();
@@ -87,12 +79,6 @@ bool Service::Restore() {
         }
     }
     if (cancellation_ && cancellation_->cancelled) { Fail("cancelled"); return false; }
-    if (!ApplyPerformanceSettings(state_.preferences.performanceSettings)) {
-        if (performanceRuntimeError_.empty()) performanceRuntimeError_ = "performance-runtime";
-        Fail("performance-runtime");
-        return false;
-    }
-    performanceRuntimeError_.clear();
     if (startupOk) operationError_.clear();
     RefreshError();
     ++state_.revision;
@@ -124,11 +110,9 @@ bool Service::Save(const Preferences& preferences, bool saveAutostart, bool rest
             if (restoring &&
                 (initializeAutostart_ ||
                  decoded.preferences.language != preferences.language ||
-                 decoded.preferences.performanceSettings != preferences.performanceSettings ||
                  decoded.preferences.uiTheme != preferences.uiTheme ||
                  decoded.preferences.gamePrograms != preferences.gamePrograms ||
                  decoded.preferences.interfaceScale != preferences.interfaceScale ||
-                 decoded.preferences.updateReminders != preferences.updateReminders ||
                  decoded.preferences.autostart != autostartIntent_)) {
                 Fail("preferences-save");
                 return false;
@@ -174,37 +158,6 @@ bool Service::SetGamePrograms(std::vector<std::string> programs) {
     next.gamePrograms=std::move(programs);
     return Save(next);
 }
-bool Service::SetPerformanceSettings(const Preferences::PerformanceSettings& settings) {
-    if (!Ready()) return false;
-    if (!IsValidPerformanceSettings(settings)) { Fail("performance-settings-invalid"); return false; }
-    const auto previous = state_.preferences.performanceSettings;
-    if (!ApplyPerformanceSettings(settings)) {
-        const bool rolledBack = ApplyPerformanceSettings(previous);
-        performanceRuntimeError_ = rolledBack ? "" : "performance-rollback";
-        Fail(rolledBack ? "performance-runtime" : "performance-rollback");
-        return false;
-    }
-    auto next = state_.preferences;
-    next.performanceSettings = settings;
-    if (Save(next)) {
-        performanceRuntimeError_.clear();
-        RefreshError();
-        return true;
-    }
-    if (ApplyPerformanceSettings(previous)) {
-        performanceRuntimeError_.clear();
-        RefreshError();
-    } else {
-        performanceRuntimeError_ = "performance-rollback";
-        Fail("performance-rollback");
-    }
-    return false;
-}
-bool Service::SetBalancedMode(bool enabled) {
-    auto settings = state_.preferences.performanceSettings;
-    settings.fullscreenBehavior = enabled ? "pause" : "ignore";
-    return SetPerformanceSettings(settings);
-}
 bool Service::SetInterfaceScale(int percent) {
     if (!Ready()) return false;
     if (percent < 50 || percent > 75) { Fail("interface-scale-invalid"); return false; }
@@ -232,21 +185,6 @@ bool Service::RollbackStartup(const StartupEntry& entry, const StartupEntry& exp
 bool Service::SetAutostart(bool enabled) {
     if (!Ready()) return false;
     return ApplyAutostart(enabled, false);
-}
-bool Service::SetUpdateReminders(bool enabled) {
-    if (!Ready()) return false;
-    auto next = state_.preferences;
-    next.updateReminders = enabled;
-    return Save(next);
-}
-bool Service::SetWallpaperDirectory(const std::string& directory) {
-    if (!Ready()) return false;
-    if (directory.size() > 260) { Fail("wallpaper-directory-invalid"); return false; }
-    for (const auto c : directory)
-        if (static_cast<unsigned char>(c) < 32) { Fail("wallpaper-directory-invalid"); return false; }
-    auto next = state_.preferences;
-    next.wallpaperDirectory = directory;
-    return Save(next);
 }
 bool Service::ApplyAutostart(bool enabled, bool restoring) {
     StartupEntry previous;
@@ -284,47 +222,6 @@ bool Service::ApplyAutostart(bool enabled, bool restoring) {
         Fail("autostart-rollback");
     }
     return false;
-}
-bool Service::BeginCheck() {
-    if (state_.busy) return false;
-    if (cancellation_ && cancellation_->cancelled) { Fail("cancelled"); return false; }
-    compatibleUpdate_ = false;
-    state_.busy = true;
-    operationError_.clear();
-    RefreshError();
-    state_.update = {"checking", {}, 0};
-    ++state_.revision;
-    return true;
-}
-void Service::FinishCheck(const ManifestResult& result) {
-    state_.busy = false;
-    state_.update = result.update;
-    operationError_ = result.error;
-    compatibleUpdate_ = (result.update.status == "available" && result.error.empty()) ||
-                        (result.update.status == "incompatible" && result.error == "update-disabled");
-    RefreshError();
-    ++state_.revision;
-}
-void Service::UnsupportedUpdate() {
-    state_.update.status = "incompatible";
-    if (compatibleUpdate_) {
-        Fail("update-disabled");
-    } else {
-        Fail("update-incompatible");
-    }
-}
-void Service::UpdateProgress(UpdateState update, std::string error) {
-    state_.busy = update.status == "downloading";
-    state_.update = std::move(update);
-    operationError_ = std::move(error);
-    RefreshError();
-    ++state_.revision;
-}
-void Service::CancelCheck() {
-    if (!state_.busy) return;
-    state_.busy = false;
-    state_.update.status = "error";
-    Fail("update-cancelled");
 }
 const Snapshot& Service::State() const noexcept { return state_; }
 }

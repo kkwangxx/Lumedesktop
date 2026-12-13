@@ -22,9 +22,8 @@ test('component selections keep exact command keys and numeric conversions',()=>
     'performance-material':['performance','material'],'spectrum-style':['spectrum','style'],
     'todayTodo-material':['todayTodo','material'],'almanac-material':['almanac','material'],
     'weather-material':['weather','material'],
-    'organizer-material':['organizer','material'],'minimize-engine':['minimize','engine'],
-    'taskbar-hide-behavior':['taskbar','hideBehavior'],'radial-material':['radial','material'],
-    'dock-material':['dock','material'],'dynamicIsland-size':['dynamicIsland','size'],'dynamicIsland-material':['dynamicIsland','material'],
+    'organizer-material':['organizer','material'],
+    'dock-material':['dock','material'],
   };
   for(const [id,prefix] of Object.entries(strings)) {
     assert.equal(f.controller.select(id,'selected'),true);
@@ -34,11 +33,8 @@ test('component selections keep exact command keys and numeric conversions',()=>
     'dock-bottom-offset':'bottomOffset','dock-icon-spacing':'iconSpacing'})) {
     f.controller.select(id,'42');assert.deepEqual(f.commands.at(-1),['dock',key,42]);
   }
-  for(const [value,expected] of [['desktop',false],['above',true]]) {
-    f.controller.select('dynamicIsland-layer',value);assert.deepEqual(f.commands.at(-1),['dynamicIsland','topmost',expected]);
-  }
   const before=f.commands.length;
-  assert.equal(f.controller.select('dynamicIsland-layer','unknown'),true);
+  assert.equal(f.controller.select('dynamicIsland-layer','unknown'),false);
   assert.equal(f.controller.select('wallpaper-kind','image'),false);
   assert.equal(f.commands.length,before);
   assert.equal(f.controller.select('weather-city','shanghai'),true);
@@ -48,7 +44,7 @@ test('component selections keep exact command keys and numeric conversions',()=>
 test('component buttons toggle the current confirmed property and preserve special command names',()=>{
   const f=fixture();
   for(const scope of ['clock','calendar','performance','spectrum','todayTodo','almanac','weather',
-    'organizer','icons','taskbar','minimize','radial','dock']) {
+    'organizer','dock']) {
     for(const enabled of [false,true]) {
       f.state[scope].enabled=enabled;
       assert.equal(f.controller.action(scope==='clock'?'toggle':`${scope}-toggle`),true);
@@ -61,9 +57,6 @@ test('component buttons toggle the current confirmed property and preserve speci
     ['dock','reflection','reflection','reflection'],['dock','show-running','showRunning','showRunning'],
     ['dock','system-tray','systemTray','systemTray'],
     ['dock','show-notification-area','showNotificationArea','showNotificationArea'],
-    ['icons','autoHide','autoHide','enableAutoHide'],['icons','restoreOnInput','restoreOnInput','showIconsOnAnyInput'],
-    ['taskbar','transparent','transparent','transparentTaskbar'],['taskbar','autoHide','autoHide','autoHideTaskbar'],
-    ...['restore','launch','multiMonitor','unhideTaskbar'].map(key=>['minimize',key,key,key]),
   ]) for(const value of [true,false]) {
     f.state[scope][property]=value;f.controller.action(`${scope}-${action}`);
     assert.deepEqual(f.commands.at(-1),[scope,key,!value]);
@@ -80,36 +73,7 @@ test('component buttons toggle the current confirmed property and preserve speci
   assert.deepEqual(f.direct.at(-1),['weather','location-settings']);
   assert.equal(f.controller.action('weather-location-retry'),true);
   assert.deepEqual(f.direct.at(-1),['weather','refresh']);
-  for(const key of ['toggle','lock','hideFullscreen','topmost','hover','autoHide','autoPopupEnabled']) {
-    const property=key==='toggle'?'enabled':key==='lock'?'locked':key;
-    f.controller.action(`dynamicIsland-${key}`);assert.deepEqual(f.commands.at(-1),['dynamicIsland',property,!f.state.dynamicIsland[property]]);
-  }
-  for(const key of ['reset','resetAppearance','expand','collapse','focus','stopFocus']) {
-    f.controller.action(`dynamicIsland-${key}`);assert.deepEqual(f.commands.at(-1),['dynamicIsland',key]);
-  }
   for(const action of [undefined,'music-toggle','notes-toggle','back','clear','wallpaper-apply'])assert.equal(f.controller.action(action),false);
-});
-
-test('number submissions honor bounds, restore invalid values and keep busy duration fields unchanged',()=>{
-  const f=fixture();f.state.minimizeStatus='idle';setLanguage('en');
-  try {
-    for(const [id,scope,key,min,max,property] of [
-      ['minimize-durationMs','minimize','durationMs',50,2000,'durationMs'],
-      ['minimize-unhideDurationMs','minimize','unhideDurationMs',0,5000,'unhideDurationMs'],
-      ['icons-delay','icons','delay',3,60,'autoHideDelay'],
-    ]) {
-      for(const value of [min,max]){assert.equal(f.controller.change(target(id,value)),true);assert.deepEqual(f.commands.at(-1),[scope,key,value]);}
-      for(const value of [min-1,max+1,min+.5,NaN,Infinity]) {
-        const before=f.commands.length,input=target(id,value);
-        f.controller.change(input);assert.equal(f.commands.length,before);
-        assert.equal(input.value,String(f.state[scope][property]));assert.match(f.notices.at(-1),/must be an integer between/);
-      }
-    }
-    for(const status of ['saving','loading']) {
-      f.state.minimizeStatus=status;const input=target('minimize-durationMs',49),before=f.notices.length;
-      f.controller.change(input);assert.equal(input.value,'49');assert.equal(f.notices.length,before);
-    }
-  } finally {setLanguage('zh-CN');}
 });
 
 test('range preview changes only local display; submissions keep domain ownership and bridge validation',()=>{

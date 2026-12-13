@@ -1,86 +1,41 @@
-# Lume Desktop
+# Lume
 
-这是 Lume Windows 桌面客户端（壁纸、桌面组件、任务栏、Dock、灵动岛、音乐等）的源码。
-本次导出的版本和源码提交写在 [`SOURCE-REVISION.txt`](SOURCE-REVISION.txt)。
-源码同步与官网安装包发布分别进行；同版本号也可能包含后续修复，请用源码提交号区分快照。
+这是 [kkwangxx/Lumedesktop](https://github.com/kkwangxx/Lumedesktop) 维护的 Windows 桌面精简分支，基于 Lume Desktop 1.1.7。打开主窗口即可管理 Dock、图标收纳和桌面卡片。右上角的齿轮打开设置。
 
-## 功能
+## 下载与运行
 
-- 静态与动态壁纸、桌面组件和个性化材质。
-- Dock、启动台和 Windows 任务栏美化。
-- 灵动岛、日历、待办、倒数日与桌面时钟。
-- 桌面音乐组件控制 Windows 系统媒体会话。
+在 [GitHub Actions](https://github.com/kkwangxx/Lumedesktop/actions/workflows/windows.yml) 选择一次成功的 Windows x64 构建，下载页面下方的 `Lume-windows-x64` 产物并解压。
 
-## 1.1.7 更新内容
+- 安装版运行 `Lume-1.1.7-windows-x64-setup.exe`，按当前 Windows 用户安装。
+- 免安装版完整解压 `Lume-1.1.7-windows-x64.zip`，运行 `Lume.exe`。请将 `ui` 文件夹和辅助程序与主程序放在一起。
 
-- **Dock 与图标收纳：** 可从固定图标恢复已运行应用；拖动项目到收纳区时保留原固定项；确认移入回收站后再播放转移动效；增加 Windows 文件菜单、系统项目和开始菜单快捷入口，并改进多屏绑定与启动恢复。
-- **桌面与托盘：** 系统托盘使用独立 Dock 图标；蓝牙查询与桌面启动流程隔离；任务栏状态原地更新，避免通过临时文件替换。
-- **设置与外观：** 更换为深色哑光目录卡片并修正导航底色；迁移数据目录时检查目标冲突，并在重启后迁移设置和待办。
-- **组件与壁纸：** 增加天气地区选择、方形时钟拖拽缩放和组件尺寸设置；改进动态壁纸暂停与恢复、下载队列和取消操作；更新「时光」组件尺寸与默认封面。
-- **灵动岛与系统适配：** 增加远程消息、改进任务滚动和媒体控制跟随当前曲目；修复 Wi-Fi 限制和蓝牙查询超时，改善桌面登录服务中断后的恢复。
-- **桌面音乐：** 停用内置 Folia 在线播放器并移除随包运行环境；桌面音乐组件继续控制 Windows 当前媒体。
+运行环境为 Windows 10 / 11 x64 和 Microsoft Edge WebView2 Runtime。设置默认保存在 `%LOCALAPPDATA%\LumeDesktopFork`。从原版切换时，请先在系统托盘退出原版。
 
-更早版本的开发变更见 [`CHANGELOG.md`](CHANGELOG.md)。
+## 使用
 
-## 软件展示
+**Dock** 支持固定应用、运行窗口预览、启动台、控制中心、系统托盘和多显示器。彩色九宫格按钮打开启动台。
 
-![Lume 桌面组件、启动台与 Dock 界面](showcase/lume-desktop-software-overview.png)
+在首页打开 Dock 开关，点击 Dock 卡片，进入「设置 → Dock 栏唤出」，打开「启用唤出」后可选择一种方式。
 
-![Lume Dock 交互演示](showcase/lume-desktop-dock-motion.gif)
+| 唤出方式 | 操作 |
+| --- | --- |
+| 滑动唤出 | 默认底部布局下，鼠标向下滑到屏幕底边并停留约 150 毫秒。底部有任务栏时停在任务栏上沿。Dock 移到其他边缘时，触发区域随之移动。 |
+| 快捷键唤出 | 默认 `Win + Insert`。点击快捷键框可录制新组合，提示冲突时可重新设置。 |
 
-![Lume 桌面界面交互演示](showcase/lume-desktop-wide-motion.gif)
+**图标收纳** 支持文件、文件夹和快捷方式分组，可调整图标大小、间距和材质。双击打开项目。
 
-## 目录
+**桌面卡片** 包括时间、日历、天气、待办清单、黄历、性能、桌面音乐、音频频谱、番茄钟、时光和倒数日。桌面音乐控制 Windows 当前媒体会话。天气卡片需要联网获取数据。
 
-| 入口 | 内容 |
-|---|---|
-| [`native-rebuild/`](native-rebuild/) | 客户端源码、资源、测试与构建脚本 |
-| [`BUILDING.md`](BUILDING.md) | 编译、测试和安装包生成方法 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 按版本整理的用户可见更新 |
-| [`THIRD-PARTY.md`](THIRD-PARTY.md) | 第三方组件与许可 |
-| [`SOURCE-REVISION.txt`](SOURCE-REVISION.txt) | 本次源码快照版本与来源 |
+**设置** 包含语言、主题、开机自启动、界面缩放、数据目录和游戏模式。首次运行默认关闭开机自启动。修改数据目录后重启生效。
+
+本分支已移除壁纸管理与播放、账号登录、在线音乐库、灵动岛、独立任务栏美化、轮盘菜单、独立图标隐藏和原版更新服务。
+
+## 项目来源与修改
+
+- 原项目为 [HloongDev/Lumedesktop](https://github.com/HloongDev/Lumedesktop)，本分支的起点为 [1.1.7 源码快照 0f2dad4](https://github.com/kkwangxx/Lumedesktop/commit/0f2dad4)。原始导出记录见 [SOURCE-REVISION.txt](SOURCE-REVISION.txt)。
+- 参考 [afawfawffaf/lume-desktop](https://github.com/afawfawffaf/lume-desktop) 的 [收纳图标启动修复](https://github.com/afawfawffaf/lume-desktop/commit/043bfa2)、[材质捕获停滞检测](https://github.com/afawfawffaf/lume-desktop/commit/2a221e0)、[Dock 边缘唤出](https://github.com/afawfawffaf/lume-desktop/commit/7dbf16b) 和 [MSVC 头文件依赖跟踪修复](https://github.com/afawfawffaf/lume-desktop/commit/9c8ade2)。
+- 本分支恢复了唤出方式选择，修复重启后滑动模式被覆盖的问题，简化管理界面，并使用维护者提供的蓝紫色 L 图标。构建和打包步骤见 [BUILDING.md](BUILDING.md)。
 
 ## 许可
 
-Copyright (C) 2026 Lume 作者
-
-本程序（包括 Lume 作者自己编写的全部代码）按 **GNU Affero General Public License 第 3 版（AGPL-3.0）**
-发布，全文见 [`LICENSE`](LICENSE)。第三方组件保留其原有许可，见下文。
-
-你可以按 AGPL-3.0 的条款使用、研究、修改和再分发本程序。本程序不提供任何担保。
-AGPL-3.0 第 7 条允许保留商标条款：本授权不包括使用 “Lume” 名称、标志和图标的权利。
-分发修改版时，请使用你自己的名称和图标。
-
-程序中包含的第三方组件按各自的许可使用，清单和对应义务见 [`THIRD-PARTY.md`](THIRD-PARTY.md)，
-许可原文随代码放在对应目录里（`licenses/`、`*/licenses/`、`*NOTICE*`、`*SOURCES*`）。主要包括：
-
-- Folia Major（AGPL-3.0）：音乐界面的可视化、歌词特效、背景与材质，以及在线音乐协议。
-- Mineradio（GPL-3.0）：星河粒子特效（经 Folia 移植）。
-- TranslucentTB 2026.2（GPL-3.0）：Windows 11 任务栏核心，源码与 Lume 补丁见
-  `native-rebuild/vendor/taskbar-runtime/2026.1/`。
-- 以及 Three.js、PixiJS、React、Tiptap、KaTeX、lunar-javascript、OpenCC、nlohmann/json 等宽松许可的库。
-
-不在本仓库里的部分：
-
-- **服务端**（账号、壁纸目录与下载、更新信息）不随客户端分发，不在本源码范围内。客户端连接这些
-  服务的地址写在源码里，你可以改成自己的服务。
-- **壁纸播放器 mpv**：安装包里的 `wallpaper-runtime/mpv.exe` 是第三方预编译程序（独立进程运行），
-  见 `THIRD-PARTY.md` 的 mpv 一节；Lume 自己写的 mpv 插件 `lume-mpv-stream.dll` 的源码在
-  `native-rebuild/platform/windows/wallpaper/lume_mpv_stream.cpp`。
-
-## 免责声明
-
-- 本仓库源代码仅供学习、研究与技术交流使用。
-- 在线音乐功能仅在用户以**本人的第三方音乐平台账号**登录后，于该账号已有的权限范围内播放内容、读取歌单与歌词，
-  仅供个人学习、欣赏使用，不涉及任何商业用途，Lume 亦不以该功能谋取商业利益。
-  本项目与相关平台不存在任何合作、授权或从属关系，相关名称与商标归其各自所有者所有。
-- 本项目**不提供、也不接受**任何破解、解锁会员、绕过付费、下载或导出受保护内容的功能或代码贡献。
-  歌曲、歌词、封面等内容的著作权归其权利人所有。
-- 使用第三方服务须遵守该平台的用户协议。因使用本项目导致的账号限制、封禁或其他后果，由使用者自行承担。
-- 请勿将本项目用于任何违反法律法规或侵害他人合法权益的用途。基于本项目的修改版本及其使用，由修改者和使用者自行负责。
-- 如权利人认为本项目的内容侵犯了其合法权益，请通过 GitHub Issues 联系，我们会在核实后及时处理。
-- 本程序按“现状”提供，不提供任何明示或默示的担保，详见 `LICENSE` 第 15、16 条。
-
-## 构建
-
-见 [`BUILDING.md`](BUILDING.md)。
+Copyright (C) 2026 Lume 作者。源代码按 [GNU AGPL-3.0](LICENSE) 发布。原项目保留名称、标志和图标的商标权，源码许可不授予这些权利。此仓库为独立维护的修改版。第三方组件与资源见 [THIRD-PARTY.md](THIRD-PARTY.md)。

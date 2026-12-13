@@ -20,12 +20,8 @@ export const components=[
   {scope:'almanac',controls:['almanac-material']},
   {scope:'performance',controls:['performance-material']},
   {scope:'organizer',controls:['organizer-material']},
-  {scope:'icons',controls:['icons-autoHide','icons-delay','icons-restoreOnInput']},
-  {scope:'taskbar',controls:['taskbar-transparent','taskbar-autoHide']},
-  {scope:'minimize',controls:['minimize-durationMs','minimize-restore','minimize-launch',
-    'minimize-multiMonitor','minimize-unhideTaskbar','minimize-unhideDurationMs','minimize-engine']},
 ];
-const stylesheets=['reference.css','titlebar.css','app.css','clock.css','calendar.css','radial.css','settings-frame.css','dynamic-island.css','island-notifications.css','todo-board.css','lume-icons.css','application-settings.css','music.css','interaction-motion.css'];
+const stylesheets=['reference.css','titlebar.css','app.css','clock.css','calendar.css','settings-frame.css','todo-board.css','lume-icons.css','interaction-motion.css','settings-choice.css','theme.css','desktop.css'];
 const ui=path.resolve(fileURLToPath(new URL('../',import.meta.url)));
 const action=scope=>scope==='clock'?'toggle':`${scope}-toggle`;
 const reset=scope=>scope==='clock'?'reset':`${scope}-reset`;
@@ -66,12 +62,8 @@ function nativePayload() {
     ]),
   )]));
   const initial=[
-    {version:1,type:'app-settings-state',revision:1,language:'zh-CN',performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,
-      busy:false,error:'',update:{status:'idle',version:'',progress:0}},
-    {version:1,type:'account-state',revision:1,status:'signed-out',busy:false,error:'',profile:null},
-    {version:1,type:'wallpaper-state',revision:1,status:'idle',error:'',loadStatus:'fresh',
-      playerAvailable:true,catalogStatus:'ready',catalogError:'',likedIds:[],catalog:[],library:[],displays:[],
-      download:{id:'',status:'idle',received:0,total:0,error:''},pauseFullscreen:false},
+    {version:1,type:'app-settings-state',revision:1,language:'zh-CN',uiTheme:'dark-violet',
+      interfaceScale:75,gamePrograms:[],dataDirectory:'',autostart:false,busy:false,error:''},
   ];
   for(const message of [...initial,...Object.values(messages).flatMap(Object.values)])
     assert.equal(validHostMessage(message),true,`模拟宿主消息必须通过真实协议校验：${JSON.stringify(message)}`);
@@ -133,7 +125,7 @@ function installNativeFixture({messages,initial}) {
         const snapshot=organizerSnapshots[Number(match[1])-1];
         if(snapshot)receive(snapshot);
         else unexpected.push(command);
-      } else if(command?.action==='snapshot'&&['app-settings','account'].includes(command.scope)) {
+      } else if(command?.action==='snapshot'&&command.scope==='app-settings') {
         queueMicrotask(()=>receive(initial.find(message=>message.type===`${command.scope}-state`)));
       } else if(!['v1|window|dropzone-none','v1|window|drag'].includes(command))unexpected.push(command);
     },

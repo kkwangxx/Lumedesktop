@@ -937,7 +937,7 @@ struct OrganizerSession::Impl {
             const auto itemPath=Wide(c->items[index].path);
             if(GetFileAttributesW(itemPath.c_str())!=INVALID_FILE_ATTRIBUTES){
                 // Start the program before any repaint (closing the search redraws).
-                const bool opened=owner.open(window.Handle(),itemPath);
+                const bool opened=owner.open && owner.open(window.Handle(),itemPath);
                 if(view.searchOpen)CloseSearch();
                 if(!opened){owner.error="open";owner.Publish(true);}
                 return;

@@ -12,10 +12,8 @@ const selects={
   'moments-material':['moments','material'],'moments-style':['moments','style'],'spectrum-style':['spectrum','style'],
   'todayTodo-material':['todayTodo','material'],'almanac-material':['almanac','material'],
   'weather-material':['weather','material'],'weather-style':['weather','style'],'weather-city':['weather','city'],
-  'organizer-material':['organizer','material'],'minimize-engine':['minimize','engine'],
-  'taskbar-hide-behavior':['taskbar','hideBehavior'],'radial-material':['radial','material'],
-  'dock-material':['dock','material'],'dynamicIsland-size':['dynamicIsland','size'],
-  'dynamicIsland-material':['dynamicIsland','material'],
+  'organizer-material':['organizer','material'],
+  'dock-material':['dock','material'],
 };
 const dockRanges={
   'dock-icon-scale':'iconScale','dock-position':'position',
@@ -26,7 +24,7 @@ import {countdownDays} from './countdown.js';
 const toggles={
   toggle:['clock','enabled','enabled'],
   ...Object.fromEntries(['calendar','performance','spectrum','todayTodo','almanac','weather','pomodoro','countdown','moments',
-    'organizer','icons','taskbar','minimize','radial','dock'].map(scope=>[`${scope}-toggle`,[scope,'enabled','enabled']])),
+    'organizer','dock'].map(scope=>[`${scope}-toggle`,[scope,'enabled','enabled']])),
   'pomodoro-autoStart':['pomodoro','autoStart','autoStart'],'pomodoro-sound':['pomodoro','sound','sound'],
   'countdown-yearly':['countdown','yearly','yearly'],
   'moments-shuffle':['moments','shuffle','shuffle'],
@@ -39,12 +37,9 @@ const toggles={
   'dock-system-tray':['dock','systemTray','systemTray'],
   'dock-show-notification-area':['dock','showNotificationArea','showNotificationArea'],
   'dock-summon-enabled':['dock','summonEnabled','summonEnabled'],
-  'icons-autoHide':['icons','autoHide','enableAutoHide'],'icons-restoreOnInput':['icons','restoreOnInput','showIconsOnAnyInput'],
-  'taskbar-transparent':['taskbar','transparent','transparentTaskbar'],'taskbar-autoHide':['taskbar','autoHide','autoHideTaskbar'],
-  ...Object.fromEntries(['restore','launch','multiMonitor','unhideTaskbar'].map(key=>[`minimize-${key}`,['minimize',key,key]])),
 };
 const resets=new Map(['calendar','performance','spectrum','todayTodo','almanac','weather',
-  'organizer','icons','taskbar','minimize','radial','dock'].map(scope=>[`${scope}-reset`,scope]));
+  'organizer','dock'].map(scope=>[`${scope}-reset`,scope]));
 
 // Component intent only. The caller owns navigation, lifecycle and the request
 // busy guard; the bridge remains authoritative for wire validation and ranges.
@@ -55,10 +50,6 @@ export function createComponentSettingsCommands({getState,request,send,showNotic
     select(id,value) {
       if(Object.hasOwn(selects,id)){request(...selects[id],value);return true;}
       if(Object.hasOwn(dockRanges,id)){request('dock',dockRanges[id],Number(value));return true;}
-      if(id==='dynamicIsland-layer') {
-        if(['desktop','above'].includes(value))request('dynamicIsland','topmost',value==='above');
-        return true;
-      }
       return false;
     },
     action(action) {
@@ -95,17 +86,6 @@ export function createComponentSettingsCommands({getState,request,send,showNotic
         return true;
       }
       if(action==='dock-summon-clear'){request('dock','summonShortcut',0);return true;}
-      if(typeof action==='string'&&action.startsWith('dynamicIsland-')) {
-        const key=action.slice('dynamicIsland-'.length);
-        if(key==='toggle')request('dynamicIsland','enabled',!state.dynamicIsland.enabled);
-        else if(key==='lock')request('dynamicIsland','locked',!state.dynamicIsland.locked);
-        else if(['hideFullscreen','topmost','hover','autoHide','autoPopupEnabled'].includes(key))request('dynamicIsland',key,!state.dynamicIsland[key]);
-        else if(['reset','resetAppearance','expand','collapse','focus','stopFocus'].includes(key)){
-          request('dynamicIsland',key);
-          if(key==='reset')resetGlass?.('dynamicIsland');
-        }
-        return true;
-      }
       return false;
     },
     input(target) {
@@ -148,26 +128,6 @@ export function createComponentSettingsCommands({getState,request,send,showNotic
       if(target.matches('[data-dock-range]')) {
         const key=dockRanges[target.id];
         if(key&&Number.isInteger(value))request('dock',key,value);
-        return true;
-      }
-      if(['minimize-durationMs','minimize-unhideDurationMs'].includes(target.id)) {
-        const key=target.id.slice('minimize-'.length);
-        const min=key==='durationMs'?50:0,max=key==='durationMs'?2000:5000;
-        if(state.minimizeStatus==='saving'||state.minimizeStatus==='loading')return true;
-        if(Number.isInteger(value)&&value>=min&&value<=max)request('minimize',key,value);
-        else {
-          target.value=String(state.minimize[key]);
-          showNotice(t(`${key==='durationMs'?'动画时长':'任务栏显示时长'}需要填写 ${min} 到 ${max} 毫秒的整数`,
-            `${key==='durationMs'?'Animation duration':'Taskbar display duration'} must be an integer between ${min} and ${max} milliseconds.`));
-        }
-        return true;
-      }
-      if(target.id==='icons-delay') {
-        if(Number.isInteger(value)&&value>=3&&value<=60)request('icons','delay',value);
-        else {
-          target.value=String(state.icons.autoHideDelay);
-          showNotice(t('自动隐藏延迟需要填写 3 到 60 秒的整数','Auto-hide delay must be an integer between 3 and 60 seconds.'));
-        }
         return true;
       }
       if(target.id==='clock-style'){request('clock','style',target.value);return true;}

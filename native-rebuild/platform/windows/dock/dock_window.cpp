@@ -58,11 +58,18 @@ using dock::Movable;
 using dock::Removable;
 const auto Key = dock::MotionKey;
 void LaunchpadGlyph(WidgetCanvas& canvas, WidgetRect r) {
-    const float cell = r.width * .2f, gap = (r.width - 3 * cell) / 4;
+    const float cell = r.width * .19f, gap = r.width * .055f;
+    const float inset = (r.width - 3 * cell - 2 * gap) / 2;
+    constexpr std::uint32_t tiles[3][3]{
+        {0x5bbeff, 0x94e0bd, 0xffcb6b},
+        {0xff8b91, 0xffffff, 0x99a4ff},
+        {0xc2a5ff, 0x66d7e6, 0xffac75}
+    };
+    canvas.Rounded(r, r.width * .23f, 0x242936, .97f);
     for (int row = 0; row < 3; ++row)
         for (int column = 0; column < 3; ++column)
-            canvas.Rounded({r.x + gap + column * (cell + gap), r.y + gap + row * (cell + gap), cell, cell},
-                           cell * .3f, 0xffffff, .92f);
+            canvas.Rounded({r.x + inset + column * (cell + gap), r.y + inset + row * (cell + gap), cell, cell},
+                           cell * .29f, tiles[row][column]);
 }
 void StartGlyph(WidgetCanvas& canvas, WidgetRect r) {
     const float tile = r.width * .374f, gap = r.width * .035f;
@@ -861,9 +868,9 @@ struct DockWindow::Impl {
             }
             // Fall back to the app icon if DWM cannot supply a thumbnail.
         }
-        if (item.kind == dock::Kind::Launchpad || item.kind == dock::Kind::SystemTray || item.kind == dock::Kind::NotificationArea) {
+        if (item.kind == dock::Kind::Launchpad) LaunchpadGlyph(*iconCanvas, r);
+        else if (item.kind == dock::Kind::SystemTray || item.kind == dock::Kind::NotificationArea) {
             if (const auto bitmap = Icon(item)) iconCanvas->ImageBitmap(bitmap, r);
-            else if (item.kind == dock::Kind::Launchpad) LaunchpadGlyph(*iconCanvas, r);
             else if (item.kind == dock::Kind::SystemTray) ControlCenterGlyph(*iconCanvas, r);
             else NotificationAreaGlyph(*iconCanvas, r);
         }

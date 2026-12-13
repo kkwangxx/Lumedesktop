@@ -1,0 +1,62 @@
+name: Windows x64
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      VSLANG: '1033'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build x64 desktop and run native tests
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cmake -S native-rebuild -B build-artifacts/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          if errorlevel 1 exit /b 1
+          cmake --build build-artifacts/release --parallel 4
+          if errorlevel 1 exit /b 1
+          ctest --test-dir build-artifacts/release --output-on-failure
+      - name: Build the Dock companion for 32-bit apps
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsamd64_x86.bat"
+          if errorlevel 1 exit /b 1
+          cmake -S native-rebuild/platform/windows/minimize_animation -B build-artifacts/x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          if errorlevel 1 exit /b 1
+          cmake --build build-artifacts/x86 --target LumeMinimizeHost --parallel 4
+      - name: Test the management interface
+        working-directory: native-rebuild/ui
+        run: npm test
+      - name: Create Windows installer and zip
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $compiler)) {
+            $setup = "$env:RUNNER_TEMP\innosetup.exe"
+            Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-6_4_3/innosetup-6.4.3.exe -OutFile $setup
+            if ((Get-FileHash $setup).Hash -ne 'F3C42116542C4CC57263C5BA6C4FEABFC49FE771F2F98A79D2F7628B8762723B') {
+              throw 'Inno Setup checksum mismatch'
+            }
+            $inno = "$env:RUNNER_TEMP\inno"
+            Start-Process $setup -ArgumentList '/VERYSILENT','/CURRENTUSER','/PORTABLE=1','/NORESTART','/NOICONS',"/DIR=$inno" -WindowStyle Hidden -Wait
+            $compiler = "$inno\ISCC.exe"
+          }
+          ./native-rebuild/packaging/package.ps1 -Build build-artifacts/release -X86 build-artifacts/x86 -Compiler $compiler
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lume-windows-x64
+          path: build-artifacts/packages/*
+          if-no-files-found: error

@@ -1,6 +1,5 @@
 #include "core/ui/page_bridge.h"
 #include "core/dock/dock_model.h"
-#include "core/dynamic_island/expanded_widgets.h"
 #include "core/organizer/organizer_model.h"
 
 namespace lume::ui {
@@ -8,17 +7,6 @@ namespace {
 static_assert(static_cast<int>(PageCommand::OrganizerInstanceLast) -
     static_cast<int>(PageCommand::OrganizerInstanceFirst) + 1 == static_cast<int>(organizer::MaxCollections));
 
-bool ValidRadialShortcut(int code) noexcept {
-    if (code < 1 || code > 4095) return false;
-    const int vk = code % 256, mods = code / 256;
-    const bool key = vk == 8 || vk == 9 || vk == 13 || vk == 19 || vk == 20 ||
-        vk == 32 || vk == 44 || vk == 45 || vk == 46 || vk == 144 || vk == 145 ||
-        (vk >= 33 && vk <= 40) || (vk >= 48 && vk <= 57) || (vk >= 65 && vk <= 90) ||
-        (vk >= 96 && vk <= 135) || (vk >= 186 && vk <= 192) ||
-        (vk >= 219 && vk <= 222) || vk == 226;
-    return key && !((vk == 9 && (mods & 9)) || (vk == 46 && (mods & 3) == 3) ||
-        (vk == 76 && (mods & 8)));
-}
 }
 
 PageCommand ParsePageJson(std::wstring_view json) noexcept {
@@ -67,8 +55,8 @@ std::optional<OrganizerRenamePageCommand> ParseOrganizerRenamePageJson(std::wstr
 
 PageCommand ParsePageCommand(std::wstring_view message) noexcept {
     // The longest supported v1 message bounds work before any character access.
-    constexpr std::wstring_view longestMessage = L"v1|dynamicIsland|calendarStyle|chinese-almanac";
-    if (message.empty() || message.size() > longestMessage.size()) {
+    constexpr std::size_t messageLimit = 64;
+    if (message.empty() || message.size() > messageLimit) {
         return PageCommand::Invalid;
     }
     constexpr std::wstring_view weatherCityPrefix = L"v1|weather|city|geo-";
@@ -86,16 +74,7 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
     }
     struct NumericCommand { std::wstring_view prefix; int minimum,maximum; PageCommand first; };
     constexpr NumericCommand numericCommands[] {
-        {L"v1|dynamicIsland|leftWidget|",0,30,PageCommand::IslandLeftWidgetFirst},
-        {L"v1|dynamicIsland|rightWidget|",0,30,PageCommand::IslandRightWidgetFirst},
         {L"v1|dock|screen|",0,64,PageCommand::DockScreenFirst},
-        {L"v1|dynamicIsland|screen|",0,64,PageCommand::IslandScreenFirst},
-        {L"v1|dynamicIsland|hoverDelayMs|",100,1000,PageCommand::IslandHoverDelayFirst},
-        {L"v1|dynamicIsland|expandedLayout|",0,dynamic_island::ExpandedLayoutMaximum,PageCommand::IslandExpandedLayoutFirst},
-        {L"v1|dynamicIsland|countdownDate|",0,2932896,PageCommand::IslandCountdownDateFirst},
-        {L"v1|minimize|durationMs|",50,2000,PageCommand::MinimizeDurationFirst},
-        {L"v1|minimize|unhideDurationMs|",0,5000,PageCommand::MinimizeUnhideDurationFirst},
-        {L"v1|radial|shortcut|",1,4095,PageCommand::RadialShortcutFirst},
         {L"v1|dock|summonShortcut|",0,4095,PageCommand::DockSummonShortcutFirst},
         {L"v1|dock|iconScale|",50,120,PageCommand::DockIconScaleFirst},
         {L"v1|organizer|iconScale|",50,120,PageCommand::OrganizerIconScaleFirst},
@@ -157,25 +136,8 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
             value=value*10+ch-L'0';
         }
         if(value<command.minimum||value>command.maximum)return PageCommand::Invalid;
-        if(command.first==PageCommand::RadialShortcutFirst&&!ValidRadialShortcut(value))return PageCommand::Invalid;
         if(command.first==PageCommand::DockSummonShortcutFirst&&!dock::ValidSummonShortcut(static_cast<unsigned>(value)))return PageCommand::Invalid;
-        if(command.first==PageCommand::IslandExpandedLayoutFirst){
-            std::vector<dynamic_island::ExpandedWidget> layout;
-            if(!dynamic_island::DecodeExpandedLayout(static_cast<unsigned>(value),layout))return PageCommand::Invalid;
-        }
         return static_cast<PageCommand>(static_cast<int>(command.first)+value-command.minimum);
-    }
-    constexpr std::wstring_view delayPrefix = L"v1|icons|delay|";
-    if (message.substr(0, delayPrefix.size()) == delayPrefix) {
-        const auto number = message.substr(delayPrefix.size());
-        if (number.empty() || number.size() > 2 || number.front() == L'0') return PageCommand::Invalid;
-        int delay = 0;
-        for (const auto ch : number) {
-            if (ch < L'0' || ch > L'9') return PageCommand::Invalid;
-            delay = delay * 10 + (ch - L'0');
-        }
-        if (delay < 3 || delay > 60) return PageCommand::Invalid;
-        return static_cast<PageCommand>(static_cast<int>(PageCommand::IconsDelayFirst) + delay - 3);
     }
 
     struct Entry {
@@ -183,54 +145,6 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         PageCommand command;
     };
     static constexpr Entry commands[] = {
-        {L"v1|dynamicIsland|enabled|true",PageCommand::IslandEnable},
-        {L"v1|dynamicIsland|enabled|false",PageCommand::IslandDisable},
-        {L"v1|dynamicIsland|locked|true",PageCommand::IslandLock},
-        {L"v1|dynamicIsland|locked|false",PageCommand::IslandUnlock},
-        {L"v1|dynamicIsland|reset",PageCommand::IslandReset},
-        {L"v1|dynamicIsland|expand",PageCommand::IslandExpand},
-        {L"v1|dynamicIsland|collapse",PageCommand::IslandCollapse},
-        {L"v1|dynamicIsland|focus",PageCommand::IslandFocus},
-        {L"v1|dynamicIsland|stopFocus",PageCommand::IslandStopFocus},
-        {L"v1|dynamicIsland|hideFullscreen|true",PageCommand::IslandHideFullscreenOn},
-        {L"v1|dynamicIsland|hideFullscreen|false",PageCommand::IslandHideFullscreenOff},
-        {L"v1|dynamicIsland|topmost|true",PageCommand::IslandTopmostOn},
-        {L"v1|dynamicIsland|topmost|false",PageCommand::IslandTopmostOff},
-        {L"v1|dynamicIsland|hover|true",PageCommand::IslandHoverOn},
-        {L"v1|dynamicIsland|hover|false",PageCommand::IslandHoverOff},
-        {L"v1|dynamicIsland|autoHide|true",PageCommand::IslandAutoHideOn},
-        {L"v1|dynamicIsland|autoHide|false",PageCommand::IslandAutoHideOff},
-        {L"v1|dynamicIsland|autoPopupEnabled|true",PageCommand::IslandAutoPopupOn},
-        {L"v1|dynamicIsland|autoPopupEnabled|false",PageCommand::IslandAutoPopupOff},
-        {L"v1|dynamicIsland|size|small",PageCommand::IslandSizeSmall},
-        {L"v1|dynamicIsland|size|standard",PageCommand::IslandSizeStandard},
-        {L"v1|dynamicIsland|size|large",PageCommand::IslandSizeLarge},
-        {L"v1|dynamicIsland|material|none",PageCommand::IslandMaterialNone},
-        {L"v1|dynamicIsland|material|liquid-glass",PageCommand::IslandMaterialLiquid},
-        {L"v1|dynamicIsland|material|frosted-glass",PageCommand::IslandMaterialFrosted},
-        {L"v1|dynamicIsland|material|acrylic",PageCommand::IslandMaterialAcrylic},
-        {L"v1|dynamicIsland|shape|standard",PageCommand::IslandShapeStandard},
-        {L"v1|dynamicIsland|shape|capsule",PageCommand::IslandShapeCapsule},
-        {L"v1|dynamicIsland|clockStyle|simple",PageCommand::IslandClockSimple},
-        {L"v1|dynamicIsland|clockStyle|progress",PageCommand::IslandClockProgress},
-        {L"v1|dynamicIsland|clockStyle|digital",PageCommand::IslandClockDigital},
-        {L"v1|dynamicIsland|clockStyle|date",PageCommand::IslandClockDate},
-        {L"v1|dynamicIsland|clockStyle|flip",PageCommand::IslandClockFlip},
-        {L"v1|dynamicIsland|clockStyle|pixel",PageCommand::IslandClockPixel},
-        {L"v1|dynamicIsland|calendarStyle|default",PageCommand::IslandCalendarDefault},
-        {L"v1|dynamicIsland|calendarStyle|chinese-almanac",PageCommand::IslandCalendarChineseAlmanac},
-        {L"v1|dynamicIsland|countdownStyle|standard",PageCommand::IslandCountdownStandard},
-        {L"v1|dynamicIsland|countdownStyle|violet",PageCommand::IslandCountdownViolet},
-        {L"v1|dynamicIsland|resetAppearance",PageCommand::IslandResetAppearance},
-        {L"v1|dynamicIsland|animationSpeed|slow",PageCommand::IslandAnimationSlow},
-        {L"v1|dynamicIsland|animationSpeed|normal",PageCommand::IslandAnimationNormal},
-        {L"v1|dynamicIsland|animationSpeed|fast",PageCommand::IslandAnimationFast},
-        {L"v1|dynamicIsland|bounce|subtle",PageCommand::IslandBounceSubtle},
-        {L"v1|dynamicIsland|bounce|normal",PageCommand::IslandBounceNormal},
-        {L"v1|dynamicIsland|bounce|bouncy",PageCommand::IslandBounceBouncy},
-        {L"v1|dynamicIsland|preview|compact",PageCommand::IslandPreviewCompact},
-        {L"v1|dynamicIsland|preview|expanded",PageCommand::IslandPreviewExpanded},
-        {L"v1|dynamicIsland|preview|stop",PageCommand::IslandPreviewStop},
         {L"v1|todayTodo|enabled|true",PageCommand::TodayTodoEnable},
         {L"v1|todayTodo|enabled|false",PageCommand::TodayTodoDisable},
         {L"v1|todayTodo|material|liquid-glass",PageCommand::TodayTodoLiquidGlass},
@@ -244,11 +158,6 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|window|maximize", PageCommand::ToggleFullscreen},
         {L"v1|window|close", PageCommand::Close},
         {L"v1|window|drag", PageCommand::Drag},
-        {L"v1|window|dropzone-local", PageCommand::WallpaperDropZoneLocal},
-        {L"v1|window|dropzone-music", PageCommand::MusicDropZone},
-        {L"v1|window|dropzone-none", PageCommand::WallpaperDropZoneNone},
-        {L"v1|wallpaper|dropFiles", PageCommand::WallpaperDropFiles},
-        {L"v1|music|dropFiles", PageCommand::MusicDropFiles},
         {L"v1|clock|enabled|true", PageCommand::ClockEnable},
         {L"v1|clock|enabled|false", PageCommand::ClockDisable},
         {L"v1|clock|style|welfare", PageCommand::ClockWelfare},
@@ -399,44 +308,6 @@ PageCommand ParsePageCommand(std::wstring_view message) noexcept {
         {L"v1|moments|shuffle|false", PageCommand::MomentsShuffleOff},
         {L"v1|moments|add", PageCommand::MomentsAdd},
         {L"v1|moments|clear", PageCommand::MomentsClear},
-        {L"v1|icons|enabled|true", PageCommand::IconsEnable},
-        {L"v1|icons|enabled|false", PageCommand::IconsDisable},
-        {L"v1|icons|autoHide|true", PageCommand::IconsAutoHideOn},
-        {L"v1|icons|autoHide|false", PageCommand::IconsAutoHideOff},
-        {L"v1|icons|restoreOnInput|true", PageCommand::IconsRestoreOn},
-        {L"v1|icons|restoreOnInput|false", PageCommand::IconsRestoreOff},
-        {L"v1|icons|reset", PageCommand::IconsReset},
-        {L"v1|taskbar|enabled|true", PageCommand::TaskbarEnable},
-        {L"v1|taskbar|enabled|false", PageCommand::TaskbarDisable},
-        {L"v1|taskbar|transparent|true", PageCommand::TaskbarTransparentOn},
-        {L"v1|taskbar|transparent|false", PageCommand::TaskbarTransparentOff},
-        {L"v1|taskbar|autoHide|true", PageCommand::TaskbarAutoHideOn},
-        {L"v1|taskbar|autoHide|false", PageCommand::TaskbarAutoHideOff},
-        {L"v1|taskbar|hideBehavior|fully-hidden", PageCommand::TaskbarHideFully},
-        {L"v1|taskbar|hideBehavior|auto-hide", PageCommand::TaskbarHideAuto},
-        {L"v1|taskbar|reset", PageCommand::TaskbarReset},
-        {L"v1|minimize|enabled|true", PageCommand::MinimizeEnable},
-        {L"v1|minimize|enabled|false", PageCommand::MinimizeDisable},
-        {L"v1|minimize|restore|true", PageCommand::MinimizeRestoreOn},
-        {L"v1|minimize|restore|false", PageCommand::MinimizeRestoreOff},
-        {L"v1|minimize|launch|true", PageCommand::MinimizeLaunchOn},
-        {L"v1|minimize|launch|false", PageCommand::MinimizeLaunchOff},
-        {L"v1|minimize|multiMonitor|true", PageCommand::MinimizeMultiMonitorOn},
-        {L"v1|minimize|multiMonitor|false", PageCommand::MinimizeMultiMonitorOff},
-        {L"v1|minimize|unhideTaskbar|true", PageCommand::MinimizeUnhideTaskbarOn},
-        {L"v1|minimize|unhideTaskbar|false", PageCommand::MinimizeUnhideTaskbarOff},
-        {L"v1|minimize|engine|modern", PageCommand::MinimizeModern},
-        {L"v1|minimize|engine|classic", PageCommand::MinimizeClassic},
-        {L"v1|minimize|reset", PageCommand::MinimizeReset},
-        {L"v1|radial|enabled|true", PageCommand::RadialEnable},
-        {L"v1|radial|enabled|false", PageCommand::RadialDisable},
-        {L"v1|radial|material|liquid-glass", PageCommand::RadialLiquidGlass},
-        {L"v1|radial|material|frosted-glass", PageCommand::RadialFrostedGlass},
-        {L"v1|radial|material|acrylic", PageCommand::RadialAcrylic},
-        {L"v1|radial|material|none", PageCommand::RadialMaterialNone},
-        {L"v1|radial|reset", PageCommand::RadialReset},
-        {L"v1|radial|capture|true", PageCommand::RadialCaptureBegin},
-        {L"v1|radial|capture|false", PageCommand::RadialCaptureEnd},
         {L"v1|dock|enabled|true", PageCommand::DockEnable},
         {L"v1|dock|enabled|false", PageCommand::DockDisable},
         {L"v1|dock|material|liquid-glass", PageCommand::DockLiquidGlass},

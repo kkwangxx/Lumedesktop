@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {validHostMessage,createBridge} from '../bridge.js';
 import {initialState,reduce} from '../state.js';
 import {modules,localizedItem} from '../catalog.js';
-import {catalog,card,home,search} from '../pages.js';
+import {card,home} from '../pages.js';
 import {setLanguage} from '../localization.js';
 import {dockPage,dockStatus,validDockState,validDockSummonShortcut,dockSummonShortcutFromEvent,dockSummonShortcutDefault} from '../dock.js';
 
@@ -35,16 +35,15 @@ test('Dock state with launchpad window fields still reaches the settings page',(
 test('Dock keeps its toggle and the removed menu bar has no entry',()=>{
   const index=modules.findIndex(item=>item.id==='dock');
   assert.ok(index>=0,'dock entry exists');
-  assert.equal(modules[index+1].id,'dynamicIsland');
-  assert.equal(modules[index].title,'Dock栏美化');assert.equal(modules[index].toggle,true);
+  assert.equal(modules[index+1].id,'organizer');
+  assert.equal(modules[index].title,'Dock');assert.equal(modules[index].toggle,true);
   const state={...initialState(),dock:{...initialState().dock,enabled:true},dockStatus:'idle'};
   assert.match(card(modules[index],state),/aria-checked="true"[^>]*data-action="dock-toggle"/);
   assert.equal(modules.some(item=>item.id==='menuBar'),false);
-  assert.match(catalog(state,false),/data-open="dock"/);
+  assert.match(home(state),/data-open="dock"/);
   for(const language of ['zh-CN','en']) {
     setLanguage(language);
-    for(const html of [home(state),catalog(state,false),search({...state,query:''}),search({...state,query:'菜单栏'})])
-      assert.doesNotMatch(html,/data-open="menuBar"|data-action="menuBar-toggle"/);
+    assert.doesNotMatch(home(state),/data-open="menuBar"|data-action="menuBar-toggle"/);
   }
   try {setLanguage('en');assert.equal(localizedItem(modules[index]).title,'Dock');}
   finally {setLanguage('zh-CN');}
@@ -256,6 +255,11 @@ test('Dock summon is opt-in and only accepts safe registered shortcuts',()=>{
   assert.equal(validDockSummonShortcut(dockSummonShortcutDefault),true);
   assert.equal(validDockState(snapshot({summonEnabled:true})),true,'enabled without a key remains inactive');
   const edgeState=snapshot({summonEnabled:true,summonMode:'edge'});
+  const edgeSettings=dockPage(reduce(state,{type:'host',message:edgeState}),'settings');
+  assert.match(edgeSettings,/data-dock-summon-mode="edge" aria-pressed="true"/);
+  assert.match(edgeSettings,/data-dock-summon-mode="shortcut" aria-pressed="false"/);
+  assert.match(edgeSettings,/dock-summon-shortcut-row" hidden/);
+  assert.match(edgeSettings,/data-dock-summon-edge-hint>/);
   assert.equal(validDockState(edgeState),true);
   assert.equal(validDockState(snapshot({summonMode:'unsupported'})),false);
   assert.equal(reduce(state,{type:'host',message:edgeState}).dock.summonMode,'edge');

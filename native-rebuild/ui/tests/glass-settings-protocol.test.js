@@ -19,7 +19,7 @@ test('every component has its own complete set of liquid glass defaults',()=>{
 
 test('glass commands name one component and stay inside the control ranges',()=>{
   assert.equal(validGlassSettingsCommand('snapshot',{}),true);
-  assert.equal(validGlassSettingsCommand('reset',{component:'dynamicIsland'}),true);
+  assert.equal(validGlassSettingsCommand('reset',{component:'dynamicIsland'}),false);
   assert.equal(validGlassSettingsCommand('reset',{component:'spectrum'}),false);
   assert.equal(validGlassSettingsCommand('set',{component:'dock',key:'refFactor',value:1.4,final:true}),true);
   assert.equal(validGlassSettingsCommand('set',{component:'dock',key:'refFactor',value:9,final:true}),false);

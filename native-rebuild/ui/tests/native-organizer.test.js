@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBridge,validHostMessage} from '../bridge.js';
 import {initialState,reduce} from '../state.js';
-import {card,catalog,search} from '../pages.js';
+import {card,home} from '../pages.js';
 import {modules,widgets} from '../catalog.js';
 import {organizerPage,organizerNotice,organizerStatus} from '../organizer.js';
 import {setLanguage} from '../localization.js';
@@ -13,15 +13,11 @@ const message=(fields={})=>{
   value.collections=fields.collections??[{id:'default',title:value.title,enabled:value.enabled,running:value.running,count:value.count}];
   return value;
 };
-test('temporarily hidden radial menu and notes stay out of catalogs and search',()=>{
-  assert.equal(modules.find(item=>item.id==='radial').hidden,true);
-  assert.equal(widgets.find(item=>item.id==='notes').hidden,true);
-  const state=initialState();
-  const desktop=catalog(state,false),widgetCatalog=catalog(state,true);
-  assert.doesNotMatch(desktop,/轮盘菜单|Radial menu/);
-  assert.doesNotMatch(widgetCatalog,/便签|Notes/);
-  assert.doesNotMatch(search({...state,query:'轮盘菜单'}),/data-open="radial"/);
-  assert.doesNotMatch(search({...state,query:'便签'}),/data-open="notes"/);
+test('home exposes Dock, organizer and desktop widgets',()=>{
+  assert.deepEqual(modules.map(item=>item.id),['dock','organizer']);
+  const desktop=home(initialState());
+  assert.doesNotMatch(desktop,/轮盘菜单|灵动岛|登录|壁纸|便签|任务栏美化/);
+  for(const item of [...modules,...widgets])assert.ok(desktop.includes(`data-open="${item.id}"`));
 });
 test('organizer bridge and state use a strict native contract',()=>{
   const sent=[];const bridge=createBridge({postMessage:value=>sent.push(value)});

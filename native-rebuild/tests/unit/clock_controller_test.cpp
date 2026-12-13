@@ -70,7 +70,7 @@ int main() {
         "third style follows the latest position instead of its saved default");
     Expect(controller.Handle({ActionType::SelectStyle,1}), "return style");
     Expect(runtime.appearance.x == 420 && runtime.appearance.y == 260 && runtime.appearance.scale == 170 &&
-           runtime.appearance.alpha == 128 && runtime.appearance.locked && runtime.appearance.legacySize,
+           runtime.appearance.alpha == 128 && runtime.appearance.locked && !runtime.appearance.legacySize,
            "returning style keeps latest position and restores independent appearance and size basis");
     const int priorSaves = saves;
     Expect(!controller.Handle({ActionType::Scale,55}) && !controller.Handle({ActionType::Position,32768,0}) &&

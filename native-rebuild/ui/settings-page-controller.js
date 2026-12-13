@@ -16,7 +16,7 @@ export function createSettingsPageController({root,pages,showNotice,afterSync=()
     for(const scope of scopes) {
       const panel=root.querySelector(`[data-settings-scope="${scope}"]`) ||
         root.querySelector(`[data-action="${scope==='clock'?'toggle':scope+'-toggle'}"]`);
-      if(scope!=='dynamicIsland')syncSettingsPending(panel,state[scope==='clock'?'status':`${scope}Status`]==='saving');
+      syncSettingsPending(panel,state[scope==='clock'?'status':`${scope}Status`]==='saving');
       byScope.get(scope)?.sync?.(root,state);
       if(instanceScopes.includes(scope))syncSettingsInstances(root,scope,state[scope]);
     }
@@ -48,8 +48,7 @@ export function createSettingsPageController({root,pages,showNotice,afterSync=()
       });
       if(feedback) {
         const status=state[statusKey(scope)],error=state[errorKey(scope)];
-        const success=!error&&(status==='saved'||(scope==='taskbar'&&status==='applied'&&
-          !state.taskbar.pendingRecovery&&state.taskbar.enabled===state.taskbar.running));
+        const success=!error&&status==='saved';
         showNotice(feedback,{autoDismiss:success});
       }
       return true;

@@ -227,7 +227,7 @@ struct DockSession::Impl {
     }
     unsigned iconPixels = 0;
     OrganizerIconCache icons;
-    enum class Artwork { Launchpad, RecycleBin, ControlCenter, SystemTray, Count };
+    enum class Artwork { RecycleBin, ControlCenter, SystemTray, Count };
     struct ArtworkSlot { std::shared_ptr<const WidgetBitmap> bitmap; bool attempted = false; };
     std::array<ArtworkSlot, static_cast<std::size_t>(Artwork::Count)> artwork;
     std::filesystem::path artworkDirectory;
@@ -484,7 +484,6 @@ struct DockSession::Impl {
         if (dock::MoveFromDockCollection(next, id, path, 0, pathKey) == dock::Change::Changed) Update(next);
     }
     ~Impl() { Shutdown(); }
-    // Preferences: backup-protected atomic replacement, as the radial menu does.
     void Load() {
         if (options.preferencesPath.empty()) { load = "failed"; return; }
         std::string text;
@@ -492,10 +491,6 @@ struct DockSession::Impl {
             if (!files.Exists(path)) continue;
             if (files.ReadBounded(path, dock::MaxPreferencesBytes, text) && dock::Decode(text, prefs, pathKey)) {
                 load = path == options.preferencesPath ? "loaded" : "recovered";
-                if (prefs.summonMode == dock::SummonMode::Edge) {
-                    prefs.summonMode = dock::SummonMode::Shortcut;
-                    Save(prefs);
-                }
                 return;
             }
             load = "failed";
@@ -608,7 +603,7 @@ struct DockSession::Impl {
         return OrganizerWide(text);
     }
     std::shared_ptr<const WidgetBitmap> DockArtwork(Artwork id) {
-        static constexpr std::array names{L"launchpad.png", L"recycle-bin.png", L"control-center.png", L"system-tray.png"};
+        static constexpr std::array names{L"recycle-bin.png", L"control-center.png", L"system-tray.png"};
         const auto index = static_cast<std::size_t>(id);
         auto& cached = artwork[index];
         if (!cached.attempted && !artworkDirectory.empty()) {
@@ -619,7 +614,7 @@ struct DockSession::Impl {
     }
     std::shared_ptr<const WidgetBitmap> Icon(const dock::Item& item) {
         switch (item.kind) {
-        case dock::Kind::Launchpad: return DockArtwork(Artwork::Launchpad);
+        case dock::Kind::Launchpad: return nullptr;
         case dock::Kind::SystemTray: return DockArtwork(Artwork::ControlCenter);
         case dock::Kind::NotificationArea: return DockArtwork(Artwork::SystemTray);
         case dock::Kind::Running:

@@ -14,11 +14,7 @@ add_library(lume-platform-windows STATIC
   platform/windows/d3d11_glass_backend.cpp
   platform/windows/webview2_runtime.cpp
   platform/windows/display_monitors.cpp
-  platform/windows/mpv_process_controller.cpp
   platform/windows/diagnostics/runtime_log.cpp
-  platform/windows/wallpaper/media_server.cpp
-  platform/windows/wallpaper/system_wallpaper.cpp
-  platform/windows/native_home_window.cpp
   platform/windows/local_settings_file_store.cpp
   platform/windows/todo/windows_local_time.cpp
 )
@@ -27,49 +23,6 @@ target_compile_features(lume-platform-windows PUBLIC cxx_std_17)
 target_compile_definitions(lume-platform-windows PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-platform-windows PRIVATE lume-core lume-widget-ui lume-wallpaper-static-image user32 gdi32 d3d11 dxgi dcomp uuid ws2_32 bcrypt dwmapi windowscodecs ole32 advapi32 dbghelp)
 lume_enable_native_warnings(lume-platform-windows)
-
-# mpv C plugin: reads protected wallpapers over a named pipe (lume:// URLs).
-# mpv fills its API function pointers when loading it; nothing links to mpv.
-add_library(lume-mpv-stream SHARED platform/windows/wallpaper/lume_mpv_stream.cpp)
-set_target_properties(lume-mpv-stream PROPERTIES PREFIX "" OUTPUT_NAME "lume-mpv-stream"
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}" MSVC_RUNTIME_LIBRARY "MultiThreaded")
-target_include_directories(lume-mpv-stream PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/vendor/mpv-include)
-target_compile_definitions(lume-mpv-stream PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-add_dependencies(lume-platform-windows lume-mpv-stream)
-
-add_library(lume-desktop-icons-windows STATIC
-  platform/windows/desktop_icons/desktop_icons_port.cpp
-  platform/windows/desktop_icons/desktop_icons_runtime.cpp
-)
-target_include_directories(lume-desktop-icons-windows PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(lume-desktop-icons-windows PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-desktop-icons-windows PUBLIC lume-core PRIVATE user32 shell32 oleacc oleaut32 ole32 uuid)
-lume_enable_native_warnings(lume-desktop-icons-windows)
-
-add_library(lume-music-host-audio STATIC platform/windows/music_audio_engine.cpp platform/windows/music_http_stream.cpp platform/windows/music_http_flac_decoder.cpp)
-target_include_directories(lume-music-host-audio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(lume-music-host-audio PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-host-audio PUBLIC lume-core PRIVATE winmm mfplat mfreadwrite mfuuid ole32 winhttp)
-lume_enable_native_warnings(lume-music-host-audio)
-
-add_library(lume-music-host-client STATIC platform/windows/music_host_client.cpp)
-target_include_directories(lume-music-host-client PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(lume-music-host-client PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-host-client PUBLIC lume-core PRIVATE advapi32)
-lume_enable_native_warnings(lume-music-host-client)
-
-add_library(lume-music-local STATIC platform/windows/music_local_files.cpp platform/windows/music_local_lyrics.cpp)
-target_include_directories(lume-music-local PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(lume-music-local PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-local PUBLIC lume-core PRIVATE ole32 shell32 uuid)
-lume_enable_native_warnings(lume-music-local)
-
-add_library(lume-installer-shutdown STATIC platform/windows/installer_shutdown.cpp)
-target_include_directories(lume-installer-shutdown PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_features(lume-installer-shutdown PUBLIC cxx_std_17)
-target_compile_definitions(lume-installer-shutdown PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-target_link_libraries(lume-installer-shutdown PRIVATE user32)
-lume_enable_native_warnings(lume-installer-shutdown)
 
 add_library(lume-weather-runtime STATIC
   platform/windows/weather/weather_backend.cpp
@@ -156,7 +109,7 @@ target_include_directories(lume-music-desktop-controls PUBLIC ${CMAKE_CURRENT_SO
 target_compile_definitions(lume-music-desktop-controls PRIVATE
   UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-music-desktop-controls PUBLIC lume-widget-window
-  PRIVATE lume-music-library lume-music-accounts runtimeobject shcore crypt32 windowscodecs ole32 uuid comctl32)
+  PRIVATE runtimeobject shcore crypt32 windowscodecs ole32 uuid comctl32)
 lume_enable_native_warnings(lume-music-desktop-controls)
 
 add_library(lume-performance-view STATIC platform/windows/performance/performance_view.cpp)
@@ -259,13 +212,3 @@ target_include_directories(lume-native-reminder PUBLIC ${CMAKE_CURRENT_SOURCE_DI
 target_compile_definitions(lume-native-reminder PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 WINVER=0x0A00)
 target_link_libraries(lume-native-reminder PUBLIC lume-core PRIVATE lume-widget-ui gdiplus user32 gdi32 shell32)
 lume_enable_native_warnings(lume-native-reminder)
-
-add_subdirectory(platform/windows/taskbar)
-
-# Whole-song decode for the 音符律动 melody analysis; runs in the shell, apart
-# from the playback host.
-add_library(lume-music-score-source STATIC platform/windows/music_score_source.cpp platform/windows/music_http_stream.cpp platform/windows/music_http_flac_decoder.cpp)
-target_include_directories(lume-music-score-source PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(lume-music-score-source PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(lume-music-score-source PUBLIC lume-core PRIVATE mfplat mfreadwrite mfuuid ole32 winhttp)
-lume_enable_native_warnings(lume-music-score-source)

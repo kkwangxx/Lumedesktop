@@ -32,7 +32,7 @@ test('settings registry rejects ambiguous scope and host message ownership',()=>
 });
 
 test('settings controller checks the current DOM for inline feedback on every update',()=>{
-  let inline=false;const notices=[],root={querySelector:()=>inline?{}:null};
+  let inline=false;const notices=[],root={querySelector:selector=>inline&&selector.endsWith('.status')?{}:null};
   const controller=createSettingsPageController({root,showNotice:text=>notices.push(text),
     pages:[{scope:'weather',messages:['weather-state'],notice:(_state,options)=>options.hasInlineStatus?null:'error'}]});
   const event={type:'host',message:{type:'weather-state'}},state={weatherStatus:'error'};
@@ -53,17 +53,6 @@ test('all-scope refresh preserves registration order and runs the owner hook aft
   assert.deepEqual(calls,['radial','dynamicIsland'],'explicit render synchronization keeps caller order');
 });
 
-test('taskbar success feedback waits for a completed, matching host result',()=>{
-  const notices=[],controller=createSettingsPageController({root:emptyRoot(),showNotice:(_text,options)=>notices.push(options),
-    pages:[{scope:'taskbar',messages:['taskbar-state'],notice:()=> 'taskbar feedback'}]});
-  const previous={taskbarStatus:'saving'},event={type:'host',message:{type:'taskbar-state'}};
-  for(const [pendingRecovery,running,error,expected] of [[false,true,'',true],[true,true,'',false],[false,false,'',false],[false,true,'save',false]]) {
-    controller.receive(event,previous,{taskbarStatus:'applied',taskbarError:error,
-      taskbar:{enabled:true,running,pendingRecovery}});
-    assert.equal(notices.at(-1).autoDismiss,expected);
-  }
-});
-
 test('real component registrations retain localized clock feedback, aliases and page contracts',()=>{
   const notices=[],controller=createComponentSettingsController({root:emptyRoot(),showNotice:(...args)=>notices.push(args)});
   const previous=initialState(),state={...previous,status:'saved',error:''};previous.status='saving';
@@ -71,9 +60,7 @@ test('real component registrations retain localized clock feedback, aliases and 
   controller.receive({type:'host',message:{type:'settings'}},previous,state);
   assert.deepEqual(notices,[['Applied and saved',{autoDismiss:true}]]);
   assert.equal(controller.receive({type:'host',message:{type:'reminder-status'}},previous,state),true);
-  assert.equal(controller.receive({type:'host',message:{type:'dynamicIsland-state'}},previous,state),false,
-    'island runtime feedback remains owned by the dedicated preview controller');
-  for(const scope of ['clock','calendar','performance','spectrum','todayTodo','almanac','weather','organizer','icons','taskbar','minimize','dock','radial','dynamicIsland']) {
+  for(const scope of ['clock','calendar','performance','spectrum','todayTodo','almanac','weather','organizer','dock','countdown','pomodoro','moments']) {
     assert.match(controller.render(scope,state,'details'),new RegExp(`data-settings-scope="${scope}"`));
   }
   assert.equal(controller.render('wallpaperDetail',state,'details'),undefined);
