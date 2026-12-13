@@ -8,7 +8,7 @@
 
 ## 本地构建
 
-需要 Visual Studio 2022 C++ 桌面工具（x86 和 x64）、Windows SDK 10.0.26100（含 C++/WinRT）、CMake 3.25 以上、Ninja、PowerShell、Node.js 24 及 Inno Setup 6。首次配置需要访问 NuGet，WebView2 SDK 的固定版本及校验值见 [WebView2Sdk.cmake](native-rebuild/cmake/WebView2Sdk.cmake)。
+需要 Visual Studio 2022 C++ 桌面工具（x86 和 x64）、Windows SDK 10.0.26100（含 C++/WinRT）、CMake 3.25 以上、Ninja、PowerShell、Node.js 26 及 Inno Setup 6。首次配置需要访问 NuGet，WebView2 SDK 的固定版本及校验值见 [WebView2Sdk.cmake](native-rebuild/cmake/WebView2Sdk.cmake)。
 
 在 **x64 Native Tools Command Prompt for VS 2022** 中从仓库根目录执行以下命令。
 
