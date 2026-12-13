@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-const history = "H:/refactor/history/lume1.0.1";
+const history = process.argv[2];
+if (!history) throw new Error("Pass the historical Lume source directory as the first argument.");
 const panel =
   history + "/src/vscode-windhawk-ui/apps/vscode-windhawk-ui/src/app/panel";
 const output = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");

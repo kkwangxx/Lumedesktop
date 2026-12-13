@@ -2,7 +2,7 @@
 
 本声明覆盖 `application-settings.js`、`account.js` 和 `titlebar.js` 使用的图标，
 包括从 `icons.js` 复用的静态路径。核验日期：2026-09-29。
-以下历史相对路径均以只读目录 `H:/refactor/history/lume1.0.1/` 为根。
+以下历史路径均相对于原版 Lume 1.0.1 源码根目录。
 
 ## Font Awesome Free 7.1.0
 

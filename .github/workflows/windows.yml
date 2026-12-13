@@ -40,7 +40,7 @@ jobs:
       - name: Test the management interface
         working-directory: native-rebuild/ui
         run: npm test
-      - name: Create Windows installer and zip
+      - name: Create Windows installer
         shell: pwsh
         run: |
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -55,8 +55,8 @@ jobs:
             $compiler = "$inno\ISCC.exe"
           }
           ./native-rebuild/packaging/package.ps1 -Build build-artifacts/release -X86 build-artifacts/x86 -Compiler $compiler
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          name: Lume-windows-x64
-          path: build-artifacts/packages/*
+          path: build-artifacts/packages/Lume-1.1.7-windows-x64-setup.exe
+          archive: false
           if-no-files-found: error

@@ -4,7 +4,7 @@
 
 工作流位于 [windows.yml](.github/workflows/windows.yml)。推送到 `main` 或在 Actions 页面手动运行 `Windows x64` 即可构建。首次使用 fork 时，如 Actions 页面提示启用工作流，按页面指引开启。
 
-构建会编译 x64 程序和 Dock 的 x86 动画辅助程序，运行 CTest 和管理界面测试，生成安装程序和免安装 ZIP。两份文件位于该次运行的 `Lume-windows-x64` 产物中。
+构建会编译 x64 程序和 Dock 的 x86 动画辅助程序，运行 CTest 和管理界面测试。该次运行的 Artifacts 提供可直接运行的 `Lume-1.1.7-windows-x64-setup.exe`。
 
 ## 本地构建
 
@@ -33,4 +33,4 @@ cmake --build build-artifacts/x86 --target LumeMinimizeHost --parallel 4
 .\native-rebuild\packaging\package.ps1 -Build build-artifacts/release -X86 build-artifacts/x86 -Compiler 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
 ```
 
-产物在 `build-artifacts/packages/`。修改 `ui` 后请重新编译主程序，以同步内置资源校验清单。
+安装程序在 `build-artifacts/packages/`。修改 `ui` 后请重新编译主程序，以同步内置资源校验清单。图标源文件是 `native-rebuild/packaging/lume.svg`，Windows 主程序和安装器使用由它导出的多尺寸 `lume.ico`。

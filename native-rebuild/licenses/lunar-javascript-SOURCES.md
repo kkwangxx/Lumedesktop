@@ -12,13 +12,13 @@ The immutable source snapshot is checked before generation:
 | `lunar-calendar.js` | `a20464beb83aebce31003f22ec6c0961e687836381c4d0b57d87b42c5da7dfec` |
 | `vendor/lunar.js` | `5e6f2c23c669235cdad68681cbb39775b5565e99854a215f843a8cd53db996f1` |
 
-From the repository root, regenerate with:
+Set `$OriginalLume` to the local source checkout for the historical Lume snapshot. From the repository root, regenerate with:
 
 ```powershell
-node native-rebuild/tools/generate-lunar-data.mjs --source H:/refactor/history/lume1.0.1/src/lume-electron-shell/widgets
+node native-rebuild/tools/generate-lunar-data.mjs --source "$OriginalLume/src/lume-electron-shell/widgets"
 cmake --build build-artifacts/native-rebuild/debug --target lume-lunar-calendar-test
 ctest --test-dir build-artifacts/native-rebuild/debug -R '^lume-lunar-calendar-test$' --output-on-failure
-node native-rebuild/tests/scripts/compare-lunar-data.mjs H:/refactor/history/lume1.0.1/src/lume-electron-shell/widgets build-artifacts/native-rebuild/debug/tests/unit/lume-lunar-calendar-test.exe build-artifacts/native-rebuild/verification/calendar-c-lunar/debug-comparison.json
+node native-rebuild/tests/scripts/compare-lunar-data.mjs "$OriginalLume/src/lume-electron-shell/widgets" build-artifacts/native-rebuild/debug/tests/unit/lume-lunar-calendar-test.exe build-artifacts/native-rebuild/verification/calendar-c-lunar/debug-comparison.json
 ```
 
 The source directory is read-only input. The generator never loads its contents

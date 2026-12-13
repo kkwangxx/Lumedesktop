@@ -3,6 +3,8 @@
 # layer any of its sources belong to.
 
 add_executable(LumeShell WIN32 apps/shell/main.cpp platform/windows/lume_app.rc)
+set_property(SOURCE platform/windows/lume_app.rc APPEND PROPERTY OBJECT_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/packaging/lume.ico")
 set_target_properties(LumeShell PROPERTIES OUTPUT_NAME "Lume")
 target_compile_definitions(LumeShell PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 lume_enable_native_warnings(LumeShell)

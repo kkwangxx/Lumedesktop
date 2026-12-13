@@ -4,10 +4,7 @@
 
 ## 下载与运行
 
-在 [GitHub Actions](https://github.com/kkwangxx/Lumedesktop/actions/workflows/windows.yml) 选择一次成功的 Windows x64 构建，下载页面下方的 `Lume-windows-x64` 产物并解压。
-
-- 安装版运行 `Lume-1.1.7-windows-x64-setup.exe`，按当前 Windows 用户安装。
-- 免安装版完整解压 `Lume-1.1.7-windows-x64.zip`，运行 `Lume.exe`。请将 `ui` 文件夹和辅助程序与主程序放在一起。
+在 [GitHub Actions](https://github.com/kkwangxx/Lumedesktop/actions/workflows/windows.yml) 打开一次成功的 Windows x64 构建，从页面下方的 Artifacts 直接下载 `Lume-1.1.7-windows-x64-setup.exe`。运行该文件即可为当前 Windows 用户安装。
 
 运行环境为 Windows 10 / 11 x64 和 Microsoft Edge WebView2 Runtime。设置默认保存在 `%LOCALAPPDATA%\LumeDesktopFork`。从原版切换时，请先在系统托盘退出原版。
 

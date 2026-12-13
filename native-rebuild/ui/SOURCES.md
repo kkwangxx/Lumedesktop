@@ -4,14 +4,14 @@
 
 ## 参考根目录
 
-历史根目录 `H:/refactor/history/lume1.0.1`；下文 `panel/` 指 `src/vscode-windhawk-ui/apps/vscode-windhawk-ui/src/app/panel/`。
+下文路径相对于原版 Lume 1.0.1 源码根目录。`panel/` 指 `src/vscode-windhawk-ui/apps/vscode-windhawk-ui/src/app/panel/`。
 
 用户参考截图：
 
-- `C:/Users/admin/Desktop/53934d57daf51ff92cfebe119d57c719.png`：首页。
-- `C:/Users/admin/Desktop/c64d97800ec13f8ad3f2650eb32ebe3e.png`：官方壁纸。
-- `C:/Users/admin/Desktop/0a0139221ae2283f731fcda561a1bd68.png`：桌面美化四卡。
-- `C:/Users/admin/Desktop/dc2206164f093f17686db76f1a30fe88.png`：桌面组件七卡。
+- `53934d57daf51ff92cfebe119d57c719.png`：首页。
+- `c64d97800ec13f8ad3f2650eb32ebe3e.png`：官方壁纸。
+- `0a0139221ae2283f731fcda561a1bd68.png`：桌面美化四卡。
+- `dc2206164f093f17686db76f1a30fe88.png`：桌面组件七卡。
 
 所有历史文件只读。截图用于视觉核对，没有作为网页整图背景。
 
@@ -140,7 +140,7 @@ v1|calendar|reset
 `tests/dom-integration.mjs`使用历史工程已有的jsdom开发依赖，无新增依赖、无产品运行时依赖。执行：
 
 ```powershell
-node tests/dom-integration.mjs H:/refactor/history/lume1.0.1/src/vscode-windhawk-ui/node_modules/jsdom/lib/api.js
+node tests/dom-integration.mjs "$OriginalLume/src/vscode-windhawk-ui/node_modules/jsdom/lib/api.js"
 ```
 
 已验证实际app.js DOM事件链：组件卡片保存失败提示可见、宿主当前state保留且可继续重试、未连接提示、保存成功准确提示；默认折叠0个预览interval、非冒泡toggle展开后1个并立即显示时间、折叠0个、原生隐藏0个/恢复1个、详情标签和离开页面0个。此处是DOM集成验证，不替代真实WebView2里强制保存失败的视觉验收；该失败场景的实窗检查仍为缺口。首批页面只称还原并待逐页验收，不宣称逐像素一致。

@@ -2,8 +2,8 @@
 
 核对日期：2026-09-26。
 
-只读来源：
-`H:\refactor\history\lume1.0.1\src\vscode-windhawk\bundled-mods\macos-minimize-animation.wh.cpp`
+原版 Lume 1.0.1 中的路径为
+`src/vscode-windhawk/bundled-mods/macos-minimize-animation.wh.cpp`。
 
 本目录的 `upstream/macos-minimize-animation.wh.cpp` 是原样快照，仅供审查和许可
 追溯，不参与编译，也不包含 Windhawk 引擎。两份文件的实测属性相同：
