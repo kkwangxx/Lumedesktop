@@ -55,6 +55,10 @@ jobs:
             $compiler = "$inno\ISCC.exe"
           }
           ./native-rebuild/packaging/package.ps1 -Build build-artifacts/release -X86 build-artifacts/x86 -Compiler $compiler
+      - name: Test installer upgrade with locked animation DLLs
+        shell: pwsh
+        run: |
+          ./native-rebuild/packaging/verify-installer-upgrade.ps1 -Installer build-artifacts/packages/Lume-1.1.7-windows-x64-setup.exe -TempDirectory "$env:RUNNER_TEMP"
       - uses: actions/upload-artifact@v7.0.2
         with:
           path: build-artifacts/packages/Lume-1.1.7-windows-x64-setup.exe

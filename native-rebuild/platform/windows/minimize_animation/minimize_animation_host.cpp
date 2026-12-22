@@ -1,5 +1,5 @@
+#include "platform/windows/minimize_animation/minimize_animation_files.h"
 #include "platform/windows/minimize_animation/minimize_animation_ipc.h"
-#include <filesystem>
 #include <dwmapi.h>
 #include "dock_genie_renderer.h"
 using namespace lume::platform::windows::minimize_detail;
@@ -31,12 +31,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (!renderer->Start(*state)) error=ERROR_NOT_SUPPORTED;
     }
     if (stop && ready && ownerValid && error!=ERROR_NOT_SUPPORTED) {
-        std::wstring path(32768,L'\0');
-        const auto size=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
-        path.resize(size);
-        path=(std::filesystem::path(path).parent_path()/
-             (L"LumeMinimizeHook"+std::to_wstring(NativeBits)+L".dll")).wstring();
-        hookModule=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
+        const auto directory = ModuleDirectory();
+        if (directory.empty()) error = ERROR_BAD_PATHNAME;
+        else {
+            const auto path = HookPath(directory, NativeBits);
+            hookModule = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+            if (!hookModule) error = GetLastError();
+        }
         if (hookModule) {
             const auto cbtProc=Procedure<HOOKPROC>(hookModule,"LumeMinimizeCbt");
             const auto shownProc=Procedure<HOOKPROC>(hookModule,"LumeMinimizeShown");
@@ -45,7 +46,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 if (cbt) shown=SetWindowsHookExW(WH_CALLWNDPROCRET,shownProc,hookModule,state->targetThread);
                 error=cbt && shown ? ERROR_SUCCESS : GetLastError();
             } else error=ERROR_PROC_NOT_FOUND;
-        } else error=GetLastError();
+        }
     }
     InterlockedExchange(&state->installedHooks,(cbt?1:0)+(shown?1:0));
     InterlockedExchange(&state->startupError,static_cast<LONG>(error));

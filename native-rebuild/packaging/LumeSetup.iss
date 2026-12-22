@@ -2,6 +2,14 @@
   #error Stage directory required
 #endif
 #define AppVersion GetFileVersion(Stage + "\Lume.exe")
+#define MinimizeHost32Hash GetSHA256OfFile(Stage + "\LumeMinimizeHost32.exe")
+#define MinimizeHook32Hash GetSHA256OfFile(Stage + "\LumeMinimizeHook32.dll")
+#define MinimizeHost64Hash GetSHA256OfFile(Stage + "\LumeMinimizeHost64.exe")
+#define MinimizeHook64Hash GetSHA256OfFile(Stage + "\LumeMinimizeHook64.dll")
+#define MinimizeGeneration LowerCase(GetSHA256OfString(MinimizeHost32Hash + MinimizeHook32Hash + MinimizeHost64Hash + MinimizeHook64Hash))
+#define MinimizeDir "minimize-animation\" + MinimizeGeneration
+#define MinimizeHook32 "LumeMinimizeHook32-" + MinimizeGeneration + ".dll"
+#define MinimizeHook64 "LumeMinimizeHook64-" + MinimizeGeneration + ".dll"
 [Setup]
 AppId=Lume.Desktop.Fork
 AppName=Lume
@@ -32,7 +40,16 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Explorer and other apps can retain the old hook after Lume exits. Install each
+; companion bundle at its own path and keep an identical bundle on reinstall.
+Source: "{#Stage}\LumeMinimizeHost32.exe"; DestDir: "{app}\{#MinimizeDir}"; Flags: ignoreversion; Check: InstallMinimizeFile('LumeMinimizeHost32.exe', '{#MinimizeHost32Hash}')
+Source: "{#Stage}\LumeMinimizeHost64.exe"; DestDir: "{app}\{#MinimizeDir}"; Flags: ignoreversion; Check: InstallMinimizeFile('LumeMinimizeHost64.exe', '{#MinimizeHost64Hash}')
+Source: "{#Stage}\LumeMinimizeHook32.dll"; DestDir: "{app}\{#MinimizeDir}"; DestName: "{#MinimizeHook32}"; Flags: ignoreversion; Check: InstallMinimizeFile('{#MinimizeHook32}', '{#MinimizeHook32Hash}')
+Source: "{#Stage}\LumeMinimizeHook64.dll"; DestDir: "{app}\{#MinimizeDir}"; DestName: "{#MinimizeHook64}"; Flags: ignoreversion; Check: InstallMinimizeFile('{#MinimizeHook64}', '{#MinimizeHook64Hash}')
+Source: "{#Stage}\*"; DestDir: "{app}"; Excludes: "LumeMinimizeHost32.exe,LumeMinimizeHost64.exe,LumeMinimizeHook32.dll,LumeMinimizeHook64.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[INI]
+Filename: "{app}\minimize-animation.ini"; Section: "payload"; Key: "generation"; String: "{#MinimizeGeneration}"; Flags: uninsdeleteentry uninsdeletesectionifempty
 
 [Icons]
 Name: "{autoprograms}\Lume"; Filename: "{app}\Lume.exe"
@@ -42,6 +59,16 @@ Name: "{autodesktop}\Lume"; Filename: "{app}\Lume.exe"; Tasks: desktopicon
 Filename: "{app}\Lume.exe"; Description: "{cm:LaunchProgram,Lume}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+function InstallMinimizeFile(Name, ExpectedHash: String): Boolean;
+var
+  Path: String;
+begin
+  Path := ExpandConstant('{app}\{#MinimizeDir}\') + Name;
+  Result := True;
+  if FileExists(Path) then
+    Result := CompareText(GetSHA256OfFile(Path), ExpectedHash) <> 0;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Startup: String;

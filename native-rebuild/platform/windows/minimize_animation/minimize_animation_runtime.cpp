@@ -1,4 +1,5 @@
 #include "platform/windows/minimize_animation/minimize_animation_runtime.h"
+#include "platform/windows/minimize_animation/minimize_animation_files.h"
 #include "platform/windows/minimize_animation/minimize_animation_ipc.h"
 #include <algorithm>
 #include <filesystem>
@@ -85,12 +86,6 @@ struct PendingInstances {
     }
 };
 PendingInstances& Pending() {static PendingInstances value;return value;}
-std::wstring ModuleDirectory() {
-    std::wstring path(32768,L'\0');
-    DWORD count=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
-    if (!count || count>=path.size()) return {};
-    path.resize(count); return std::filesystem::path(path).parent_path().wstring();
-}
 bool IsX64System() {
     SYSTEM_INFO info{}; GetNativeSystemInfo(&info);
     return info.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64;
@@ -99,7 +94,7 @@ bool IsX64System() {
 struct MinimizeAnimationRuntime::Impl {
     Impl(MinimizeAnimationScope value,MinimizeAnimationTimings limits,MinimizeAnimationProcessApi calls)
         : scope(std::move(value)),timings(limits),api(calls) {
-        if (scope.directory.empty()) scope.directory=ModuleDirectory();
+        if (scope.directory.empty()) scope.directory = InstalledPayloadDirectory(ModuleDirectory()).wstring();
     }
     ~Impl() {
         if (!Stop()) Pending().Keep(hosts);
@@ -139,8 +134,7 @@ struct MinimizeAnimationRuntime::Impl {
         host->ready=CreateEventW(nullptr,TRUE,FALSE,ObjectName(bits,L"Ready").c_str());
         if (!host->ready || GetLastError()==ERROR_ALREADY_EXISTS)
             return Fail(MinimizeAnimationError::Mapping,GetLastError());
-        const auto exe=(std::filesystem::path(scope.directory)/
-                         (L"LumeMinimizeHost"+std::to_wstring(bits)+L".exe")).wstring();
+        const auto exe = HostPath(scope.directory, bits).wstring();
         std::wstring command=L"\""+exe+L"\"";
         host->job=api.createJob(nullptr,nullptr);
         if (!host->job) return Fail(MinimizeAnimationError::StartProcess,GetLastError());
@@ -253,15 +247,12 @@ bool MinimizeAnimationRuntime::Start(const minimize_animation::Preferences& p) {
     std::vector<unsigned> architectures{NativeBits};
     if (!impl_->scope.threadId && impl_->scope.requireBothArchitectures && IsX64System())
         architectures={64,32};
+    if (impl_->scope.directory.empty()) return impl_->Fail(MinimizeAnimationError::MissingHost, ERROR_BAD_PATHNAME);
     for (const auto bits:architectures) {
-        for (const auto* extension:{L".exe",L".dll"}) {
-            const std::wstring stem=extension==std::wstring(L".exe")?L"LumeMinimizeHost":L"LumeMinimizeHook";
-            const auto path=std::filesystem::path(impl_->scope.directory)/
-                (stem+std::to_wstring(bits)+extension);
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(path,ec))
-                return impl_->Fail(MinimizeAnimationError::MissingHost,ERROR_FILE_NOT_FOUND);
-        }
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(HostPath(impl_->scope.directory, bits), ec) ||
+            !std::filesystem::is_regular_file(HookPath(impl_->scope.directory, bits), ec))
+            return impl_->Fail(MinimizeAnimationError::MissingHost, ERROR_FILE_NOT_FOUND);
     }
     for (const auto bits:architectures) if (!impl_->StartOne(bits,p)) {
         const auto error=impl_->last;
