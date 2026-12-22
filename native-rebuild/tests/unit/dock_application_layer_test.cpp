@@ -8,6 +8,7 @@
 #include <commctrl.h>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -24,11 +25,12 @@ LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_APP + 1 || message == WM_CLOSE) { DestroyWindow(window); PostQuitMessage(0); return 0; }
     return DefWindowProcW(window, message, w, l);
 }
-HWND Window(const wchar_t* name, const RECT& bounds, DWORD style = WS_POPUP, HWND owner = nullptr) {
+HWND Window(const wchar_t* name, const RECT& bounds, DWORD style = WS_POPUP, HWND owner = nullptr,
+            DWORD extended = 0, const wchar_t* title = nullptr) {
     WNDCLASSW wc{};
     wc.lpfnWndProc = Procedure; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = name;
     Check(RegisterClassW(&wc) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS, "register fixture class");
-    HWND window = CreateWindowExW(0, name, name, style, bounds.left, bounds.top,
+    HWND window = CreateWindowExW(extended, name, title ? title : name, style, bounds.left, bounds.top,
         bounds.right - bounds.left, bounds.bottom - bounds.top, owner, nullptr, wc.hInstance, nullptr);
     Check(window != nullptr, "create fixture window");
     return window;
@@ -55,9 +57,12 @@ std::wstring DesktopName() {
 struct Child {
     PROCESS_INFORMATION process{};
     HANDLE job = nullptr;
-    Child(const wchar_t* mode, const std::wstring& desktop) {
-        wchar_t executable[32768]{};
-        Check(GetModuleFileNameW(nullptr, executable, 32768) != 0, "find fixture executable");
+    Child(const wchar_t* mode, const std::wstring& desktop, const wchar_t* executable = nullptr) {
+        wchar_t self[32768]{};
+        if (!executable) {
+            Check(GetModuleFileNameW(nullptr, self, ARRAYSIZE(self)) != 0, "find fixture executable");
+            executable = self;
+        }
         std::wstring command = std::wstring(L"\"") + executable + L"\" " + mode;
         STARTUPINFOW startup{}; startup.cb = sizeof(startup); startup.lpDesktop = const_cast<wchar_t*>(desktop.c_str());
         startup.dwFlags = STARTF_USESTDHANDLES;
@@ -81,6 +86,53 @@ struct Child {
     Child(const Child&) = delete;
     Child& operator=(const Child&) = delete;
 };
+void ChatAppsScenario() {
+    const auto directory = std::filesystem::temp_directory_path() /
+        (L"LumeDockChatFixture-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    Check(std::filesystem::create_directory(directory), "create isolated chat fixtures directory");
+    struct Cleanup {
+        std::filesystem::path directory;
+        ~Cleanup() {
+            std::error_code error;
+            std::filesystem::remove(directory / L"Weixin.exe", error);
+            std::filesystem::remove(directory / L"QQ.exe", error);
+            std::filesystem::remove(directory, error);
+        }
+    } cleanup{directory};
+    const auto weixin = directory / L"Weixin.exe";
+    const auto qq = directory / L"QQ.exe";
+    wchar_t self[32768]{};
+    Check(GetModuleFileNameW(nullptr, self, ARRAYSIZE(self)) != 0 && CopyFileW(self, weixin.c_str(), TRUE) &&
+          CopyFileW(self, qq.c_str(), TRUE), "copy chat fixtures under their application image names");
+    Child weixinProcess(L"--weixin", DesktopName(), weixin.c_str());
+    Child qqProcess(L"--qq", DesktopName(), qq.c_str());
+    const auto weixinPath = weixin.u8string();
+    const auto qqPath = qq.u8string();
+    const auto launcherPath = (directory / L"QQScLauncher.exe").u8string();
+    Check(dock_sources::PathKey(dock_sources::ShortcutTarget(launcherPath)) == dock_sources::PathKey(qqPath),
+          "QQ's shortcut launcher matches the real UI image in its own directory");
+    HWND weixinMain = nullptr, qqMain = nullptr;
+    Check(WaitFor([&] {
+        for (const auto& app : dock_sources::RunningApps()) {
+            const auto key = dock_sources::PathKey(app.executable);
+            if (key == dock_sources::PathKey(weixinPath)) weixinMain = reinterpret_cast<HWND>(app.frontWindow);
+            if (key == dock_sources::PathKey(qqPath)) qqMain = reinterpret_cast<HWND>(app.frontWindow);
+        }
+        wchar_t title[32]{};
+        GetWindowTextW(weixinMain, title, ARRAYSIZE(title));
+        const auto search = FindWindowW(L"LumeProbeChatSearch", nullptr);
+        return wcscmp(title, L"微信") == 0 && IsWindowVisible(search) && IsWindowVisible(qqMain);
+    }), "tray-hidden WeChat main and visible owned QQ tool window are enumerated");
+    Check(!IsWindowVisible(weixinMain) && GetWindow(qqMain, GW_OWNER) &&
+          (GetWindowLongPtrW(qqMain, GWL_EXSTYLE) & WS_EX_TOOLWINDOW), "fixture uses the observed native window styles");
+    Check(dock_sources::ProgramWindowsFor(weixinPath).size() == 2,
+          "same-title no-activate WeChat helper is excluded while ordinary search is listed");
+    Check(dock_sources::ActivateProgram(weixinPath) && IsWindowVisible(weixinMain),
+          "WeChat click shows the same hidden conversation window even with a search window visible");
+    ShowWindow(qqMain, SW_HIDE);
+    Check(dock_sources::ActivateProgram(dock_sources::ShortcutTarget(launcherPath)) && IsWindowVisible(qqMain),
+          "QQ's launcher shortcut restores its existing owned panel");
+}
 void BelowApplication(const DockWindow& dock, HWND app, const char* context) {
     Check(dock.LayersVisible(), "both native layers stay available");
     Check(IsWindowVisible(dock.Handle())&&IsWindowVisible(dock.BarHandle()),"ordinary applications cover Dock without hiding its windows");
@@ -626,6 +678,7 @@ int Scenario() {
           "preview provider enumerates the external program window");
     Check(dock_sources::CloseProgram(executable), "close-window posts WM_CLOSE to the external application");
     Check(WaitForSingleObject(external.process.hProcess, 1500) == WAIT_OBJECT_0, "fixture exits cleanly");
+    ChatAppsScenario();
     Check(true,"cleanup browser");DestroyWindow(browser);
     Check(true,"cleanup manager glass");DestroyWindow(managerGlass);
     Check(true,"cleanup manager");DestroyWindow(manager);
@@ -646,8 +699,18 @@ int wmain(int argc, wchar_t** argv) {
     if (argc > 1 && wcscmp(argv[1], L"--live-idle") == 0) return LiveIdle(false);
     if (argc > 1 && wcscmp(argv[1], L"--live-idle-fixture") == 0) return LiveIdle(true);
     if (argc > 1 && wcscmp(argv[1], L"--live-idle-frosted") == 0) return LiveIdle(true, true);
-    if (argc > 1 && wcscmp(argv[1], L"--application") == 0) {
-        Window(L"LumeProbeExternalApplication", {0, 0, 800, 600}, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    const std::wstring_view mode = argc > 1 ? argv[1] : L"";
+    if (mode == L"--application" || mode == L"--weixin" || mode == L"--qq") {
+        if (mode == L"--weixin") {
+            Window(L"Qt51514QWindowIcon", {0, 0, 800, 600}, WS_OVERLAPPEDWINDOW, nullptr, 0, L"微信");
+            Window(L"Qt51514QWindowIcon", {0, 0, 10, 10}, WS_POPUP, nullptr, WS_EX_NOACTIVATE, L"微信");
+            Window(L"LumeProbeChatSearch", {0, 0, 500, 400}, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        } else if (mode == L"--qq") {
+            const auto owner = Window(L"LumeProbeQQOwner", {0, 0, 14, 14});
+            Window(L"TXGuiFoundation", {0, 0, 300, 730}, WS_POPUP | WS_VISIBLE, owner, WS_EX_TOOLWINDOW, L"QQ");
+        } else {
+            Window(L"LumeProbeExternalApplication", {0, 0, 800, 600}, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        }
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0) { TranslateMessage(&message); DispatchMessageW(&message); }
         return 0;

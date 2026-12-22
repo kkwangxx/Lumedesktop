@@ -418,6 +418,21 @@ HWND VisibleOverflow() {
     }
     return nullptr;
 }
+bool SetOverflowVisibility(HWND tray, bool show) {
+    const auto alreadySet = [show] { return (VisibleOverflow() != nullptr) == show; };
+    if (const HWND chevron = Win10Chevron())
+        return alreadySet() || SendMessageTimeoutW(chevron, BM_CLICK, 0, 0, SMTO_ABORTIFHUNG, 500, nullptr) != 0;
+    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return false;
+    bool invoked;
+    {
+        const auto invoke = Win11Chevron(tray);
+        // The overflow can dismiss itself while UI Automation finds the chevron.
+        invoked = alreadySet() || (invoke && SUCCEEDED(invoke->Invoke()));
+    }
+    if (SUCCEEDED(apartment)) CoUninitialize();
+    return invoked;
+}
 }  // namespace
 
 State Read(const std::wstring& display, bool readBrightness) {
@@ -531,33 +546,21 @@ bool SetBrightness(const std::wstring& display, int percent) {
         }
     return false;
 }
-bool OpenTrayOverflow(POINT anchor, TrayPlacement placement) {
+bool ToggleTrayOverflow(POINT anchor, TrayPlacement placement) {
     const auto started=GetTickCount64();
     const auto finish=[started](bool ok,const char* stage){diag::Log("control-center-tray",std::string(stage)+(ok?" success":" failed")+" elapsed-ms="+std::to_string(GetTickCount64()-started));return ok;};
     const HWND tray=FindWindowW(L"Shell_TrayWnd",nullptr);
     if(!tray)return finish(false,"taskbar-missing");
-    HWND overflow=VisibleOverflow();
-    bool invoked=false;
-    if(!overflow){
-        if(const HWND chevron=Win10Chevron())
-            invoked=SendMessageTimeoutW(chevron,BM_CLICK,0,0,SMTO_ABORTIFHUNG,500,nullptr)!=0;
-        else {
-            const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-            if(SUCCEEDED(apartment)||apartment==RPC_E_CHANGED_MODE){
-                {
-                    const auto invoke=Win11Chevron(tray);
-                    invoked=invoke&&SUCCEEDED(invoke->Invoke());
-                }
-                if(SUCCEEDED(apartment))CoUninitialize();
-            }
-        }
-        // Explorer may have finished opening during Invoke; do not sleep first.
-        if(invoked){
-            const auto deadline=GetTickCount64()+1200;
-            while(!(overflow=VisibleOverflow())&&GetTickCount64()<deadline)Sleep(12);
-        }
+    const bool show = VisibleOverflow() == nullptr;
+    if (!SetOverflowVisibility(tray, show)) return finish(false, "overflow-button-unavailable");
+    const auto deadline = GetTickCount64() + 1200;
+    HWND overflow = VisibleOverflow();
+    while ((overflow != nullptr) != show && GetTickCount64() < deadline) {
+        Sleep(12);
+        overflow = VisibleOverflow();
     }
-    if(!overflow)return finish(false,invoked?"tray-open-unconfirmed":"overflow-button-unavailable");
+    if (!show) return finish(!overflow, "overflow-hidden");
+    if (!overflow) return finish(false, "tray-open-unconfirmed");
     RECT bounds{};
     if(!GetWindowRect(overflow, &bounds))return finish(false,"overflow-bounds");
     const int width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;

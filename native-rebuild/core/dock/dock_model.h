@@ -170,8 +170,8 @@ std::string MotionKey(const Item&);
 void KeepControlCenterLast(std::vector<Item>& items);
 void AppendWindows(std::vector<Item>&, const std::vector<ProgramWindow>&);
 // targets[i] is pinned[i] with a shortcut resolved to its program (or the
-// pinned path itself). Running programs follow a separator in first-seen order
-// when showRunning is on; pinned running dots and activation targets are always kept.
+// pinned path itself). Unpinned running programs follow a separator in first-seen
+// order when showRunning is on. Pins keep their running dots and activation targets.
 std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::vector<std::string>& targets,
                             const std::vector<RunningApp>& running, const TextKey& pathKey,
                             bool lumeVisible = true, int lumePosition = 0,

@@ -37,6 +37,7 @@
 #include <filesystem>
 #include <future>
 #include <map>
+#include <mutex>
 #include <set>
 #include <thread>
 #include <utility>
@@ -45,7 +46,43 @@
 namespace lume::shell {
 using namespace platform::windows;
 namespace {
-std::atomic_bool openingNotificationArea = false;
+struct TrayToggle {
+    POINT anchor;
+    control_center::TrayPlacement placement;
+};
+struct TrayToggleQueue {
+    std::mutex mutex;
+    std::optional<TrayToggle> pending;
+    bool running = false;
+};
+
+void QueueTrayToggle(TrayToggle request) {
+    static const auto queue = std::make_shared<TrayToggleQueue>();
+    std::lock_guard lock(queue->mutex);
+    // Keep the parity of clicks received while Explorer is handling the previous toggle.
+    if (queue->pending) queue->pending.reset();
+    else queue->pending = request;
+    if (queue->running) return;
+    try {
+        queue->running = true;
+        std::thread([state = queue] {
+            for (;;) {
+                std::optional<TrayToggle> next;
+                {
+                    std::lock_guard lock(state->mutex);
+                    next = std::exchange(state->pending, std::nullopt);
+                    if (!next) { state->running = false; return; }
+                }
+                try { control_center::ToggleTrayOverflow(next->anchor, next->placement); }
+                catch (...) { diag::Log("dock-notification-area", "Explorer request failed"); }
+            }
+        }).detach();
+    } catch (...) {
+        queue->running = false;
+        queue->pending.reset();
+        diag::Log("dock-notification-area", "Unable to start Explorer request");
+    }
+}
 constexpr UINT IconsUpdated = WM_APP + 0x7b1, RecycleDropped = WM_APP + 0x7b5, SummonedDockDismissed = WM_APP + 0x7b6;
 constexpr UINT EdgeSummonRequested = WM_APP + 0x7b7;
 constexpr UINT_PTR SettleTimer = 0x7b2, PollTimer = 0x7b3, PrepareTimer = 0x7b4;
@@ -150,6 +187,10 @@ bool CurrentDesktopAcceptsInput() {
         GetUserObjectInformationW(thread, UOI_NAME, threadName, sizeof(threadName), &bytes) && _wcsicmp(inputName, threadName) == 0;
     CloseDesktop(input);
     return active;
+}
+bool PostWindowsStart() {
+    const HWND shell = GetShellWindow();
+    return shell && PostMessageW(shell, WM_SYSCOMMAND, SC_TASKLIST, 0);
 }
 bool ExplorerTaskbarAt(POINT point) {
     const HWND hit = WindowFromPoint(point);
@@ -721,8 +762,6 @@ struct DockSession::Impl {
         if (desired.empty()) { diag::Log("dock", "restore: no display available"); return false; }
         const bool moved = desired != projected;
         auto running = dock_sources::RunningApps();
-        // The right side represents open apps independently of pinned shortcuts
-        // and collections on the left.
         const bool managerOpen = managerVisible && managerVisible();
         if (managerOpen && options.managerWindow && !lumePath.empty())
             running.push_back({lumePath, "Lume", false, reinterpret_cast<std::uint64_t>(options.managerWindow())});
@@ -1203,10 +1242,11 @@ struct DockSession::Impl {
         launchpad.Hide();
         controlCenter.Close();
         EndSummon();
+        if (!quickLinks && !options.verification && PostWindowsStart()) return;
         if (GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0 ||
             GetAsyncKeyState(VK_CONTROL) < 0 || GetAsyncKeyState(VK_MENU) < 0 ||
             GetAsyncKeyState(VK_SHIFT) < 0 || (quickLinks && GetAsyncKeyState('X') < 0)) return;
-        // Explorer owns both Start (Win) and the Start button context menu (Win+X).
+        // Use Win+X for Quick Link and Win if the Start command could not be posted.
         INPUT input[4]{};
         const UINT count = quickLinks ? 4u : 2u;
         for (UINT i = 0; i < count; ++i) {
@@ -1225,7 +1265,7 @@ struct DockSession::Impl {
             send(releases, input + count - releases);
         }
     }
-    void OpenNotificationArea(std::size_t index) {
+    void ToggleNotificationArea(std::size_t index) {
         launchpad.Hide();
         controlCenter.Close();
         const auto icon = ActiveDock().IconBounds(index);
@@ -1245,18 +1285,8 @@ struct DockSession::Impl {
             if (options.openNotificationAreaForTest) options.openNotificationAreaForTest(anchor);
             return;
         }
-        if (openingNotificationArea.exchange(true)) return;
-        try {
-            // Explorer may take time to create the overflow. Keep the Dock's UI thread free.
-            std::thread([anchor, placement] {
-                try { control_center::OpenTrayOverflow(anchor, placement); }
-                catch (...) { diag::Log("dock-notification-area", "Explorer request failed"); }
-                openingNotificationArea = false;
-            }).detach();
-        } catch (...) {
-            openingNotificationArea = false;
-            diag::Log("dock-notification-area", "Unable to start Explorer request");
-        }
+        // Explorer can take time to open or dismiss the overflow.
+        QueueTrayToggle({anchor, placement});
     }
     void Activate(std::size_t index) {
         if (index >= items.size()) return;
@@ -1264,7 +1294,7 @@ struct DockSession::Impl {
         if (item.kind != dock::Kind::Collection) collectionPopup.Hide();
         switch (item.kind) {
         case dock::Kind::Collection: ShowCollection(item.path.substr(11)); return;
-        case dock::Kind::NotificationArea: OpenNotificationArea(index); return;
+        case dock::Kind::NotificationArea: ToggleNotificationArea(index); return;
         case dock::Kind::SystemTray: {
             launchpad.Hide();
             auto anchor = ActiveDock().IconBounds(index);

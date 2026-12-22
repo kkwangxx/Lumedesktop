@@ -12,14 +12,14 @@ bool IsWindowsSettings(const std::string& path);
 // Files and folders on the user and public desktops, excluding hidden and
 // system entries such as desktop.ini. Paths are normalized UTF-8.
 std::vector<std::string> DesktopPaths();
-// The program a shortcut starts, or the path itself for anything else.
+// The program a shortcut represents, or the path itself for other entries.
 std::string ShortcutTarget(const std::string& path);
-// Programs with a taskbar-style window (visible, unowned, not a tool window,
-// not cloaked), excluding this process and Explorer's shell windows.
+// Programs with a taskbar-style window or a recognized chat main window,
+// excluding windows on other desktops and the current process.
 std::vector<dock::RunningApp> RunningApps();
-// Restores and focuses the program's windows; a program already in front is
-// minimized, and one with several windows cycles to the next. Returns false
-// when the program has no window (the caller starts it instead).
+// Activates an existing chat main window or cycles the program's windows.
+// A single window already in front is minimized. Returns false only when
+// the program has no live window and should be started by the caller.
 bool ActivateProgram(const std::string& executable, bool animateActivation = false);
 bool CloseProgram(const std::string& executable);
 // Taskbar-style windows in first-seen order, each marked minimized or not.

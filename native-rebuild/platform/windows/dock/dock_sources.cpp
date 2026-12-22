@@ -85,29 +85,48 @@ std::wstring Description(const std::wstring& path) {
     }
     return {};
 }
-bool TaskbarWindow(HWND window) {
+bool TaskbarWindow(HWND window, std::wstring_view className) {
     if (!IsWindowVisible(window)) return false;
     const auto extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
     if (GetWindow(window, GW_OWNER) && !(extended & WS_EX_APPWINDOW)) return false;
     if ((extended & WS_EX_TOOLWINDOW) && !(extended & WS_EX_APPWINDOW)) return false;
     if ((extended & WS_EX_NOACTIVATE) && !(extended & WS_EX_APPWINDOW)) return false;
-    DWORD cloaked = 0;
-    if (SUCCEEDED(DwmGetWindowAttribute(window,DWMWA_CLOAKED,&cloaked,sizeof(cloaked))) && cloaked) {
-        // Keep the same Dock item while its real window is hidden behind
-        // the Genie surface. Shell cloaks (e.g. another desktop) still win.
-        if (cloaked != DWM_CLOAKED_APP || !GetPropW(window,window_ids::AnimationOwnerProperty)) return false;
-    }
     if (!GetWindowTextLengthW(window)) return false;
-    wchar_t name[64]{};
-    GetClassNameW(window, name, 64);
     for (const auto* shell : {L"Progman", L"WorkerW", L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"})
-        if (!wcscmp(name, shell)) return false;
-    DWORD pid = 0;
-    GetWindowThreadProcessId(window, &pid);
-    return pid && pid != GetCurrentProcessId();
+        if (className == shell) return false;
+    return true;
+}
+bool CloakedWindow(HWND window) {
+    DWORD cloaked = 0;
+    // Keep the item while the Dock's own animation temporarily cloaks it.
+    return SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked &&
+        (cloaked != DWM_CLOAKED_APP || !GetPropW(window, window_ids::AnimationOwnerProperty));
+}
+enum class ChatWindow { None, WeChat, QQ };
+ChatWindow ChatMainWindow(HWND window, std::wstring_view className) {
+    // WeChat hides its conversation window in the tray; older QQ uses an
+    // owned tool window for its main panel. Match their main windows precisely.
+    constexpr std::wstring_view qtSuffix = L"QWindowIcon";
+    const bool wechat = className == L"WeChatMainWndForPC" ||
+        (className.find(L"Qt") == 0 && className.size() > qtSuffix.size() &&
+         className.substr(className.size() - qtSuffix.size()) == qtSuffix);
+    const bool qq = className == L"TXGuiFoundation" || className == L"Chrome_WidgetWin_1";
+    if (!wechat && !qq) return ChatWindow::None;
+    if (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_NOACTIVATE) return ChatWindow::None;
+    wchar_t title[32]{};
+    GetWindowTextW(window, title, ARRAYSIZE(title));
+    const std::wstring_view text(title);
+    if (wechat && (text == L"微信" || text == L"Weixin" || text == L"WeChat")) return ChatWindow::WeChat;
+    if (qq && text == L"QQ") return ChatWindow::QQ;
+    return ChatWindow::None;
+}
+bool ChatMainProcess(ChatWindow chat, const wchar_t* executable) {
+    if (chat == ChatWindow::WeChat)
+        return _wcsicmp(executable, L"Weixin.exe") == 0 || _wcsicmp(executable, L"WeChat.exe") == 0;
+    return chat == ChatWindow::QQ && _wcsicmp(executable, L"QQ.exe") == 0;
 }
 using Microsoft::WRL::ComPtr;
-struct Window { HWND handle; std::string key, target, name; bool explorer; };
+struct Window { HWND handle; std::string key, target, name; bool explorer, chatMain; };
 
 void ResolveExplorerLocations(std::vector<Window>& windows) {
     std::map<HWND, Window*> explorer;
@@ -176,26 +195,51 @@ std::vector<Window> Windows() {
     std::pair<std::vector<Window>*, std::map<DWORD, std::wstring>*> context{&windows, &images};
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
         auto& state = *reinterpret_cast<std::pair<std::vector<Window>*, std::map<DWORD, std::wstring>*>*>(data);
-        if (!TaskbarWindow(window)) return TRUE;
+        wchar_t name[64]{};
+        GetClassNameW(window, name, ARRAYSIZE(name));
+        const bool taskbar = TaskbarWindow(window, name);
+        const auto chat = ChatMainWindow(window, name);
+        if ((!taskbar && chat == ChatWindow::None) || CloakedWindow(window)) return TRUE;
         DWORD pid = 0;
         GetWindowThreadProcessId(window, &pid);
+        if (!pid || pid == GetCurrentProcessId()) return TRUE;
         auto found = state.second->find(pid);
         if (found == state.second->end()) found = state.second->emplace(pid, ImagePath(pid)).first;
         const auto& process = found->second;
-        const bool hosted = _wcsicmp(std::filesystem::path(process).filename().c_str(), L"ApplicationFrameHost.exe") == 0;
+        if (process.empty()) return TRUE;
+        const auto executable = std::filesystem::path(process).filename();
+        const bool chatMain = ChatMainProcess(chat, executable.c_str());
+        if (!taskbar && !chatMain) return TRUE;
+        const bool hosted = _wcsicmp(executable.c_str(), L"ApplicationFrameHost.exe") == 0;
         const auto image = hosted ? HostedSettings(window, pid) : process;
         if (image.empty()) return TRUE;
         const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(image));
         if (!normalized) return TRUE;
-        const bool explorer = _wcsicmp(std::filesystem::path(image).filename().c_str(), L"explorer.exe") == 0;
-        wchar_t name[64]{};
-        if (explorer) GetClassNameW(window, name, ARRAYSIZE(name));
-        state.first->push_back({window, PathKey(*normalized), *normalized, {},
-                                explorer && (wcscmp(name, L"CabinetWClass") == 0 || wcscmp(name, L"ExploreWClass") == 0)});
+        const bool explorer = _wcsicmp(executable.c_str(), L"explorer.exe") == 0 &&
+            (wcscmp(name, L"CabinetWClass") == 0 || wcscmp(name, L"ExploreWClass") == 0);
+        state.first->push_back({window, PathKey(*normalized), *normalized, {}, explorer, chatMain});
         return TRUE;
     }, reinterpret_cast<LPARAM>(&context));
     ResolveExplorerLocations(windows);
+    // Prefer the main chat window for the app's preview and animation target.
+    // Preserve the relative order of different applications.
+    std::map<std::string, std::size_t> firstWindow;
+    for (std::size_t i = 0; i < windows.size(); ++i) {
+        const auto [first, inserted] = firstWindow.try_emplace(windows[i].key, i);
+        if (!inserted && windows[i].chatMain && !windows[first->second].chatMain)
+            std::swap(windows[i], windows[first->second]);
+    }
     return windows;
+}
+std::string DockProgramTarget(const std::string& target) {
+    auto program = std::filesystem::path(OrganizerWide(target));
+    if (_wcsicmp(program.filename().c_str(), L"QQScLauncher.exe") != 0) return target;
+    // Use the real UI executable for matching; the original shortcut still
+    // provides the command line when QQ needs to be started.
+    program.replace_filename(L"QQ.exe");
+    const DWORD attributes = GetFileAttributesW(program.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY) ?
+        OrganizerUtf8(program.native()) : target;
 }
 }  // namespace
 
@@ -224,7 +268,7 @@ std::vector<std::string> DesktopPaths() {
 
 std::string ShortcutTarget(const std::string& path) {
     const auto wide = OrganizerWide(path);
-    if (!EndsWithLnk(wide)) return path;
+    if (!EndsWithLnk(wide)) return DockProgramTarget(path);
     IShellLinkW* link = nullptr;
     std::string result = path;
     if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))) {
@@ -248,7 +292,7 @@ std::string ShortcutTarget(const std::string& path) {
         }
         link->Release();
     }
-    return result;
+    return DockProgramTarget(result);
 }
 
 std::vector<dock::RunningApp> RunningApps() {
@@ -325,12 +369,17 @@ std::vector<dock::ProgramWindow> ProgramWindowsFor(const std::string& executable
 std::vector<dock::ProgramWindow> ProgramWindows() { return ProgramWindowsFor({}); }
 
 namespace {
-bool BringForward(HWND window, bool animateActivation = false);
+bool BringForward(HWND window, bool animateActivation = false, bool preferMain = false);
 bool MinimizeFromDock(HWND window, bool animate) {
     // A foreign-thread ShowWindow can minimize without a transition on the window's GUI thread.
     if (animate && PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0)) return true;
     ShowWindow(window, SW_MINIMIZE);
     return true;
+}
+bool ActivateSingleWindow(HWND window, bool animateActivation, bool preferMain = false) {
+    if (!IsWindow(window)) return false;
+    if (!IsIconic(window) && GetForegroundWindow() == window) return MinimizeFromDock(window, animateActivation);
+    return BringForward(window, animateActivation, preferMain);
 }
 }
 bool FocusWindow(std::uint64_t handle) {
@@ -339,26 +388,25 @@ bool FocusWindow(std::uint64_t handle) {
 }
 
 bool ActivateWindow(std::uint64_t handle, bool animateActivation) {
-    const auto window = reinterpret_cast<HWND>(handle);
-    if (!IsWindow(window)) return false;
-    if (!IsIconic(window) && GetForegroundWindow() == window) return MinimizeFromDock(window, animateActivation);
-    return BringForward(window, animateActivation);
+    return ActivateSingleWindow(reinterpret_cast<HWND>(handle), animateActivation);
 }
 
 namespace {
 // Brings a window forward, preferring the popup the program last used (a
 // launcher's real UI is often an owned window). Returns whether the window
-// is now on screen; false means it could not even be restored (for example
-// an elevated program), so the caller may start the program instead.
-bool BringForward(HWND window, bool animateActivation) {
-    HWND target = GetLastActivePopup(window);
+// could be shown or focused.
+bool BringForward(HWND window, bool animateActivation, bool preferMain) {
+    HWND target = preferMain && IsWindowEnabled(window) ? window : GetLastActivePopup(window);
     if (!target || !IsWindowVisible(target) || !IsWindowEnabled(target)) target = window;
     if (animateActivation && (IsIconic(window) || IsIconic(target) || GetForegroundWindow() != target)) {
         // Prepare both minimized and background windows before their native activation.
         SendMessageTimeoutW(window, dock_animation::ActivatedMessage(), 0, 0, SMTO_ABORTIFHUNG, 200, nullptr);
     }
     const auto restore = [animateActivation](HWND hwnd) {
-        if (!IsIconic(hwnd)) return;
+        if (!IsIconic(hwnd)) {
+            if (!IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_SHOW);
+            return;
+        }
         // Let the app's own UI thread perform its restore, as with a title-bar command.
         if (animateActivation) {
             SendMessageTimeoutW(hwnd, WM_SYSCOMMAND, SC_RESTORE, 0, SMTO_ABORTIFHUNG, 250, nullptr);
@@ -385,8 +433,14 @@ bool BringForward(HWND window, bool animateActivation) {
 bool ActivateProgram(const std::string& executable, bool animateActivation) {
     const auto key = PathKey(executable);
     std::vector<HWND> mine;
-    for (const auto& window : Windows())
-        if (window.key == key) mine.push_back(window.handle);
+    for (const auto& window : Windows()) {
+        if (window.key != key || !IsWindow(window.handle)) continue;
+        if (window.chatMain) {
+            ActivateSingleWindow(window.handle, animateActivation, true);
+            return true;
+        }
+        mine.push_back(window.handle);
+    }
     if (mine.empty()) return false;
     const HWND foreground = GetForegroundWindow();
     const auto current = std::find(mine.begin(), mine.end(), foreground);
@@ -396,7 +450,10 @@ bool ActivateProgram(const std::string& executable, bool animateActivation) {
         // EnumWindows is top-down: the next window is the one behind the current.
         target = std::next(current) == mine.end() ? mine.front() : *std::next(current);
     }
-    return BringForward(target, animateActivation);
+    BringForward(target, animateActivation);
+    // If Windows declines foreground activation, the existing instance still
+    // owns the window and the pinned shortcut should not be launched again.
+    return true;
 }
 
 bool CloseProgram(const std::string& executable) {

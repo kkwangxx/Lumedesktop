@@ -99,8 +99,7 @@ struct Probe {
             Check(initialDefault,"legacy preferences reach WebView with running area enabled by default");
             Check(enabled&&!showRunning&&controlCenter&&pinnedCount==pinned.size(),
                   "real settings click updates native state while retaining fixed controls");
-            // Two pins, fixed Lume, launchpad, Start, control center and its separator;
-            // running apps, duplicate running Lume and their separator disappear.
+            // Two pins, fixed Lume, launchpad, Start, control center and its separator.
             Check(visibleItems==pinned.size()+5,"native Dock hides its running section and retains the control-center separator");
             dock=DockWindow();Check(dock&&IsWindow(dock),"Dock window remains alive with running area hidden");
             CheckStored(false);

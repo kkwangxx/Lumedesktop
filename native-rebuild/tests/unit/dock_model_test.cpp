@@ -143,20 +143,20 @@ int main() {
     const std::vector<std::string> targets{"C:\\Program Files\\Chrome\\chrome.exe", "C:\\Apps\\music.exe"};
     const auto dockItems = DockItems(pinned, targets,
         {{"c:\\program files\\chrome\\CHROME.EXE", "Chrome"}, {"C:\\Apps\\editor.exe", "Editor"}, {"C:\\Apps\\editor.exe", "Editor"}}, key);
-    Check(dockItems.size() == 7, "launchpad, Lume, 2 pinned, separator, 2 running");
+    Check(dockItems.size() == 6, "launchpad, Lume, 2 pinned, separator, 1 unpinned running app");
     Check(dockItems[0].kind == Kind::Launchpad && dockItems[1].kind == Kind::Lume, "fixed first two items");
     Check(dockItems[2].kind == Kind::Pinned && dockItems[2].running && dockItems[2].name == "Chrome", "shortcut target matches running program");
     Check(dockItems[3].kind == Kind::Pinned && !dockItems[3].running, "idle pinned program has no dot");
-    Check(dockItems[4].kind == Kind::Separator && dockItems[5].kind == Kind::Running && dockItems[5].name == "Chrome" &&
-          dockItems[6].kind == Kind::Running && dockItems[6].name == "Editor" && dockItems[6].running,
-          "pinned apps also appear on the right, with duplicate windows grouped once");
+    Check(dockItems[4].kind == Kind::Separator && dockItems[5].kind == Kind::Running &&
+          dockItems[5].name == "Editor" && dockItems[5].running,
+          "only unpinned apps appear on the right, with duplicate windows grouped once");
     Check(DockItems({}, {}, {}, key).size() == 2, "no separator without running extras");
     {   // A launcher whose UI runs from a subfolder under another name keeps one icon.
         const std::vector<std::string> launcher{"C:\\Users\\a\\Desktop\\WeGame.lnk"};
         const std::vector<std::string> launcherTarget{"C:\\Program Files (x86)\\WeGame\\wegame.exe"};
         const auto claimed = DockItems(launcher, launcherTarget,
             {{"C:\\Program Files (x86)\\WeGame\\x64\\wegameui.exe", "WeGame UI"}}, key);
-        Check(claimed.size() == 5 && claimed[2].running && claimed[4].kind == Kind::Running &&
+        Check(claimed.size() == 3 && claimed[2].running &&
               claimed[2].runningProgram == "C:\\Program Files (x86)\\WeGame\\x64\\wegameui.exe",
               "pinned launcher claims its UI program from a subfolder");
         const auto sibling = DockItems(launcher, launcherTarget,
@@ -203,12 +203,12 @@ int main() {
         const auto quiet = DockItemsFor(manager, targets, {}, key, executable, false);
         Check(quiet.size() == 3 && quiet.back().kind == Kind::Pinned, "resident widgets alone add no running Lume or separator");
         manager.lumeVisible = true;
-        const auto both = DockItemsFor(manager, targets, other, key, executable, true);
-        Check(both.size() == 7 && both[2].kind == Kind::Lume && both.back().kind == Kind::Running &&
-              MotionKey(both[2]) != MotionKey(both.back()), "fixed and running Lume have independent animation identities");
+        const auto withPin = DockItemsFor(manager, targets, other, key, executable, true);
+        Check(withPin.size() == 6 && withPin[2].kind == Kind::Lume && withPin.back().name == "Editor",
+              "the pinned Lume icon represents its open manager");
         auto duplicate = other;
         duplicate.push_back({"c:\\lume\\LUME.EXE", "Lume"});
-        Check(DockItemsFor(manager, targets, duplicate, key, executable, true).size() == both.size(),
+        Check(DockItemsFor(manager, targets, duplicate, key, executable, true).size() == withPin.size(),
               "self entry is deduplicated by path key");
         Check(DockItemsFor(manager, targets, other, key, {}, true).size() == closed.size() + 1,
               "missing executable never creates a synthetic running entry");
@@ -281,18 +281,18 @@ int main() {
         const std::string launcherUi = "C:\\Program Files (x86)\\WeGame\\x64\\wegameui.exe";
         const std::string executable = "C:\\Lume\\Lume.exe";
         const std::vector<RunningApp> active{{"c:\\program files\\chrome\\CHROME.EXE", "Chrome"},
-            {launcherUi, "WeGame UI", false, 12}, {"C:\\Apps\\editor.exe", "Editor"},
-            {"C:\\Apps\\editor.exe", "Editor duplicate"}, {targets[1], "Music", true}};
+            {launcherUi, "WeGame UI", false, 12}, {"C:\\Apps\\editor.exe", "Editor", false, 13},
+            {"C:\\Apps\\editor.exe", "Editor duplicate"}, {targets[1], "Music", true},
+            {"C:\\Apps\\notes.exe", "Notes"}};
         const auto before = DockItemsFor(visibility, resolved, active, key, executable, true);
-        Check(before.size() == 10 && before[5].kind == Kind::Separator &&
-              before[6].name == "Chrome" && before[7].name == "WeGame UI" &&
-              before[8].name == "Editor" && before[9].path == executable,
-              "enabled running section preserves first-seen app order and the open manager");
+        Check(before.size() == 8 && before[5].kind == Kind::Separator &&
+              before[6].name == "Editor" && before[7].name == "Notes",
+              "enabled running section preserves first-seen order for unpinned apps");
         visibility.runningPreview = true;
         const auto previews = DockItemsFor(visibility, resolved, active, key, executable, true);
-        Check(previews.size() == before.size() && previews[7].window == 12 && !before[7].window &&
-              previews[3].running && !previews[3].window && MotionKey(previews[7]) == MotionKey(before[7]) &&
-              Movable(previews[7]), "preview style keeps pinned icons, app grouping and drag identity");
+        Check(previews.size() == before.size() && previews[6].window == 13 && !before[6].window &&
+              previews[3].running && !previews[3].window && MotionKey(previews[6]) == MotionKey(before[6]) &&
+              Movable(previews[6]), "preview style keeps pinned icons, app grouping and drag identity");
         const auto savedPins = visibility.pinned;
         visibility.showRunning = false;
         const auto hidden = DockItemsFor(visibility, resolved, active, key, executable, true);

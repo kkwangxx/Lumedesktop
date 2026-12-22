@@ -40,13 +40,21 @@ int main(int argc,char** argv){
     }
     if(argc>1&&std::string(argv[1])=="tray"){SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         MONITORINFO monitor{sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(FindWindowW(L"Shell_TrayWnd",nullptr),MONITOR_DEFAULTTOPRIMARY),&monitor);
-        const HWND previous=GetForegroundWindow();POINT anchor{monitor.rcWork.right-180,monitor.rcWork.bottom-30};const bool ok=control_center::OpenTrayOverflow(anchor);Pump(600);
-        HWND o=FindWindowW(L"TopLevelWindowForOverflowXamlIsland",nullptr);RECT r{};GetWindowRect(o,&r);
+        HWND o=FindWindowW(L"TopLevelWindowForOverflowXamlIsland",nullptr);
+        if(!o)o=FindWindowW(L"NotifyIconOverflowWindow",nullptr);
+        if(IsWindowVisible(o)){std::cerr<<"Close the notification overflow before starting the probe.\n";return 1;}
+        const HWND previous=GetForegroundWindow();POINT anchor{monitor.rcWork.right-180,monitor.rcWork.bottom-30};const bool ok=control_center::ToggleTrayOverflow(anchor);Pump(600);
+        o=FindWindowW(L"TopLevelWindowForOverflowXamlIsland",nullptr);
+        if(!o)o=FindWindowW(L"NotifyIconOverflowWindow",nullptr);
+        RECT r{};GetWindowRect(o,&r);
         std::cout<<"tray-open="<<ok<<" visible="<<IsWindowVisible(o)<<" rect="<<r.left<<","<<r.top<<","<<r.right<<","<<r.bottom<<" anchor="<<anchor.x<<","<<anchor.y<<std::endl;
         if(IsWindowVisible(o))Shot({r.left-20,r.top-20,r.right+20,r.bottom+20},L"cc-tray.bmp");
+        const bool closed=IsWindowVisible(o)&&control_center::ToggleTrayOverflow(anchor);Pump(400);
+        std::cout<<"tray-close="<<closed<<" visible="<<IsWindowVisible(o)<<std::endl;
         if(GetForegroundWindow()==o||GetForegroundWindow()==FindWindowW(L"Shell_TrayWnd",nullptr)){
-            keybd_event(VK_ESCAPE,0,0,0);keybd_event(VK_ESCAPE,0,KEYEVENTF_KEYUP,0);if(IsWindow(previous))SetForegroundWindow(previous);}
-        return ok?0:1;}
+            if(IsWindowVisible(o)){keybd_event(VK_ESCAPE,0,0,0);keybd_event(VK_ESCAPE,0,KEYEVENTF_KEYUP,0);}
+            if(IsWindow(previous))SetForegroundWindow(previous);}
+        return ok&&closed&&!IsWindowVisible(o)?0:1;}
     const bool frosted=argc>1&&std::string(argv[1])=="frosted",none=argc>1&&std::string(argv[1])=="none";
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     ControlCenterWindow::SetEnglish(false);

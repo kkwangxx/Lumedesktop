@@ -477,6 +477,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         if (lumeVisible) items.push_back({Kind::Lume, std::string(lumePath), "Lume", false, static_cast<std::size_t>(lumeSlot)});
     };
     std::set<std::string> runningKeys, claimed;
+    if (lumeVisible && !lumePath.empty()) claimed.insert(pathKey(lumePath));
     for (const auto& app : running) runningKeys.insert(pathKey(app.executable));
     for (std::size_t i = 0; i < pinned.size(); ++i) {
         if (static_cast<int>(i) == lumeSlot) addLume();
@@ -487,7 +488,6 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         if (i < targets.size()) items.back().target = targets[i];
     }
     // Match launchers to their UI process for activation and the running dot.
-    // This match does not remove the app from the separate running section.
     for (auto& item : items) {
         if (item.kind != Kind::Pinned || item.running) continue;
         const auto target = pathKey(item.target.empty() ? item.path : item.target);
@@ -506,7 +506,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
         std::set<std::string> shown;
         for (const auto& app : running) {
             const auto key = pathKey(app.executable);
-            if (key.empty() || !shown.insert(key).second) continue;
+            if (key.empty() || claimed.count(key) || !shown.insert(key).second) continue;
             if (app.asWindows) continue;  // its window thumbnails stand for it
             extra.push_back({Kind::Running, app.executable, app.name.empty() ? EntryName(app.executable) : app.name, true});
             if (runningPreview) extra.back().window = app.frontWindow;
