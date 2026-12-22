@@ -25,7 +25,7 @@ function Install-Lume([string]$name) {
 
 function Get-InstalledGeneration {
     $manifest = Join-Path $destination 'minimize-animation.ini'
-    $generationLine = [regex]::Match((Get-Content -LiteralPath $manifest -Raw), '(?m)^\[payload\]\r?\ngeneration=([0-9a-f]{64})\r?$')
+    $generationLine = [regex]::Match((Get-Content -LiteralPath $manifest -Raw), '(?m)^\[payload\]\r?\ngeneration=([0-9a-f]{24})\r?$')
     if (!$generationLine.Success) {
         throw 'The installed animation manifest does not identify a valid generation.'
     }

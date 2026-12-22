@@ -6,7 +6,8 @@
 #define MinimizeHook32Hash GetSHA256OfFile(Stage + "\LumeMinimizeHook32.dll")
 #define MinimizeHost64Hash GetSHA256OfFile(Stage + "\LumeMinimizeHost64.exe")
 #define MinimizeHook64Hash GetSHA256OfFile(Stage + "\LumeMinimizeHook64.dll")
-#define MinimizeGeneration LowerCase(GetSHA256OfString(MinimizeHost32Hash + MinimizeHook32Hash + MinimizeHost64Hash + MinimizeHook64Hash))
+; The identifier is repeated in the folder and DLL name. Limit their path length.
+#define MinimizeGeneration Copy(LowerCase(GetSHA256OfString(MinimizeHost32Hash + MinimizeHook32Hash + MinimizeHost64Hash + MinimizeHook64Hash)), 1, 24)
 #define MinimizeDir "minimize-animation\" + MinimizeGeneration
 #define MinimizeHook32 "LumeMinimizeHook32-" + MinimizeGeneration + ".dll"
 #define MinimizeHook64 "LumeMinimizeHook64-" + MinimizeGeneration + ".dll"
@@ -29,6 +30,7 @@ OutputBaseFilename=Lume-1.1.7-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
+CloseApplicationsFilterExcludes=LumeMinimizeHook*.dll
 RestartApplications=no
 AppMutex=Local\LumeDesktopForkShell
 

@@ -8,7 +8,7 @@
 namespace lume::platform::windows::minimize_detail {
 inline constexpr wchar_t PayloadDirectory[] = L"minimize-animation";
 inline constexpr wchar_t PayloadManifest[] = L"minimize-animation.ini";
-inline constexpr std::size_t PayloadGenerationLength = 64;
+inline constexpr std::size_t PayloadGenerationLength = 24;
 
 inline bool IsPayloadGeneration(std::wstring_view value) {
     return value.size() == PayloadGenerationLength && value.find_first_not_of(L"0123456789abcdef") == value.npos;
