@@ -416,7 +416,7 @@ struct DockSession::Impl {
                   ActiveDock().DragLeave();
                   return accepted;
               },
-              [this] { ActiveDock().DragLeave(); }}),
+              [this] { ActiveDock().DragLeave(); }}, LaunchpadWindow::Presentation::Fullscreen),
           collectionPopup(i, PopupPorts(), LaunchpadWindow::Presentation::CollectionPopup) {
         std::wstring module(32768, L'\0');
         const auto moduleLength = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
@@ -1287,7 +1287,7 @@ struct DockSession::Impl {
     void Update(dock::Preferences next) { const bool saved = Apply(std::move(next)); Changed(saved); }
     bool ToggleLaunchpad() {
         if (!prefs.launchpadEnabled || !ActiveDock().Visible()) return false;
-        if (launchpad.Visible()) { launchpad.Hide(); return true; }
+        if (launchpad.Visible() && !launchpad.DesktopSearchVisible()) { launchpad.Hide(); return true; }
         return ShowLaunchpad(ActiveDock().ScreenBounds(), prefs.edge);
     }
     bool ShowLaunchpad(RECT anchor, dock::Edge edge) {
@@ -1298,18 +1298,11 @@ struct DockSession::Impl {
         error = "launchpad"; Changed(false);
         return false;
     }
-    bool OpenLaunchpadSearch(HWND entry) {
-        if (stopped || gameIdle) return false;
-        if (launchpad.Visible()) { launchpad.FocusSearch(); return true; }
-        RECT entryBounds{};
-        if (!GetWindowRect(entry, &entryBounds)) return false;
-        const auto monitor = MonitorFromRect(&entryBounds, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO info{sizeof(info)};
-        if (!GetMonitorInfoW(monitor, &info) || !CreateHelper(prefs.enabled)) return false;
-        // The desktop search box can be anywhere on this monitor. Anchor its
-        // launchpad to the work-area edge so there is room for the grid.
-        const RECT anchor{info.rcWork.left, info.rcWork.bottom - 1, info.rcWork.right, info.rcWork.bottom};
-        return ShowLaunchpad(anchor, dock::Edge::Bottom);
+    bool OpenLaunchpadSearch(HWND entry, RECT searchBounds) {
+        if (stopped || gameIdle || !CreateHelper(prefs.enabled)) return false;
+        collectionPopup.Hide();
+        controlCenter.Close();
+        return launchpad.ShowDesktopSearch(entry, searchBounds);
     }
     void OpenWindowsStart(bool quickLinks) {
         launchpad.Hide();
@@ -2155,7 +2148,7 @@ HWND DockSession::Handle() const { return impl_->ActiveDock().Handle(); }
 void DockSession::SetGameIdle(bool idle) { impl_->SetGameIdle(idle); }
 void DockSession::Refresh() { impl_->Refresh(); }
 bool DockSession::ToggleLaunchpad() { return impl_->ToggleLaunchpad(); }
-bool DockSession::OpenLaunchpadSearch(HWND entry) { return impl_->OpenLaunchpadSearch(entry); }
+bool DockSession::OpenLaunchpadSearch(HWND entry, RECT searchBounds) { return impl_->OpenLaunchpadSearch(entry, searchBounds); }
 const dock::Preferences& DockSession::Snapshot() const { return impl_->prefs; }
 void DockSession::Shutdown() { impl_->Shutdown(); }
 }  // namespace lume::shell

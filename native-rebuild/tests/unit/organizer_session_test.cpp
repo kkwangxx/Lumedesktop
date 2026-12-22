@@ -127,8 +127,12 @@ void SearchEntryDragRegression(){
     const POINT destination{monitor.rcWork.left+120,monitor.rcWork.top+100};
     const auto exercise=[&](bool locked){
         shell::OrganizerSession session(GetModuleHandleW(nullptr),path,{},[]{},&files);
-        session.SetLaunchpadOpener([&](HWND entry){
-            Expect(entry==session.Handle(),"search opens the launcher with its own window");
+        session.SetLaunchpadOpener([&](HWND entry, RECT field){
+            RECT bounds{};
+            Expect(entry == session.Handle() && GetWindowRect(entry, &bounds), "search opens with its own window");
+            const int inset = MulDiv(12, GetDpiForWindow(entry), 96);
+            InflateRect(&bounds, -inset, -inset);
+            Expect(EqualRect(&field, &bounds), "search passes the visible pill bounds in screen coordinates");
             ++opens;
         });
         Expect(session.Restore()&&session.Handle(),"restore the desktop search card");

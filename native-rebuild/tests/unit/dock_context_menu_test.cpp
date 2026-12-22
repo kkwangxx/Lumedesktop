@@ -773,23 +773,25 @@ void Scenario() {
         MONITORINFO monitor{sizeof(monitor)};
         Check(launchpad && GetMonitorInfoW(MonitorFromWindow(launchpad, MONITOR_DEFAULTTONEAREST), &monitor),
               "Dock opens a launchpad on its monitor");
-        const auto checkPanel = [&] {
-            RECT bounds{};
-            Check(IsWindowVisible(launchpad) && GetWindowRect(launchpad, &bounds) &&
-                  bounds.left > monitor.rcWork.left && bounds.right < monitor.rcWork.right &&
-                  bounds.top > monitor.rcWork.top && bounds.bottom < monitor.rcWork.bottom,
-                  "launchpad opens as a floating panel inside the work area");
-        };
-        checkPanel();
+        RECT bounds{};
+        Check(IsWindowVisible(launchpad) && GetWindowRect(launchpad, &bounds) && EqualRect(&bounds, &monitor.rcMonitor),
+              "clicking the Dock opens the launchpad full-screen by default");
         SendMessageW(launchpad, WM_CLOSE, 0, 0);
-        Pump(600);
-        const HWND searchEntry = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, monitor.rcWork.left + 32,
-            monitor.rcWork.top + 16, 150, 30, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        Check(searchEntry && session.OpenLaunchpadSearch(searchEntry), "desktop search near the top opens the same launchpad");
-        Pump(600);
-        checkPanel();
-        SendMessageW(launchpad, WM_CLOSE, 0, 0);
-        Pump(600);
+        const LONG left = monitor.rcWork.left + 32, top = monitor.rcWork.top + 16;
+        const int width = MulDiv(320, GetDpiForWindow(launchpad), 96);
+        const int height = MulDiv(52, GetDpiForWindow(launchpad), 96);
+        const HWND searchEntry = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, left, top, width, height,
+            nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        ShowWindow(searchEntry, SW_SHOWNOACTIVATE);
+        const RECT field{left, top, left + width, top + height};
+        Check(searchEntry && session.OpenLaunchpadSearch(searchEntry, field), "desktop search opens the anchored results");
+        Pump(80);
+        const HWND results = Find(L"LumeDockLaunchpad");
+        Check(results && IsWindowVisible(results) && GetWindowRect(results, &bounds) &&
+              bounds.left == field.left && bounds.right == field.right && bounds.top == field.top &&
+              bounds.bottom > field.bottom && bounds.bottom <= monitor.rcWork.bottom,
+              "results extend below the search field at exactly its width");
+        SendMessageW(results, WM_CLOSE, 0, 0);
         DestroyWindow(searchEntry);
         for (const std::size_t index : {0u, 1u, 2u, 3u}) {
             const auto slot = DockWindow::Slot(items, index);

@@ -46,6 +46,7 @@ constexpr int ExpandedMaxHeight=720;
 constexpr int DefaultWidth=420,DefaultHeight=392;
 constexpr widget::Limits Limits{DefaultWidth,DefaultHeight,ExpandedMinWidth,OrganizerCollapsedHeight,ExpandedMaxWidth,ExpandedMaxHeight,true};
 constexpr widget::Limits SearchLimits{480,76,320,76,720,76,true};
+constexpr int SearchFieldInset = 12, SearchResultClearance = 100;
 constexpr UINT SearchEditor=43101,TitleEditor=43102,CheckFocus=43103;
 constexpr UINT PresentEditorMessage=WM_APP+0x6b1;
 constexpr UINT_PTR EditorCaretTimer=43104;
@@ -1645,9 +1646,20 @@ struct OrganizerSession::Impl {
         }
     }
     ~Impl(){Shutdown();}
+    static RECT SearchFieldBounds(HWND hwnd) {
+        RECT bounds{};
+        GetClientRect(hwnd, &bounds);
+        const int margin = MulDiv(SearchFieldInset, static_cast<int>(GetDpiForWindow(hwnd)), 96);
+        InflateRect(&bounds, -margin, -margin);
+        return bounds;
+    }
+    void OpenSearchEntry(HWND hwnd, RECT field) {
+        MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&field), 2);
+        openLaunchpad(hwnd, field);
+    }
     std::optional<LRESULT> SearchEntryInput(HWND hwnd,UINT message,WPARAM key,LPARAM coordinates){
         if(message==WM_KEYDOWN&&(key==VK_RETURN||key==VK_SPACE)){
-            openLaunchpad(hwnd);
+            OpenSearchEntry(hwnd, SearchFieldBounds(hwnd));
             return 0;
         }
         if(message==WM_CAPTURECHANGED){
@@ -1683,11 +1695,8 @@ struct OrganizerSession::Impl {
         searchPress.reset();
         if(!captured)return 0;
         ReleaseCapture();
-        RECT field{};
-        GetClientRect(hwnd,&field);
-        const int margin=MulDiv(12,static_cast<int>(dpi),96);
-        InflateRect(&field,-margin,-margin);
-        if(!crossedThreshold&&PtInRect(&field,start)&&PtInRect(&field,at))openLaunchpad(hwnd);
+        const RECT field = SearchFieldBounds(hwnd);
+        if (!crossedThreshold && PtInRect(&field, start) && PtInRect(&field, at)) OpenSearchEntry(hwnd, field);
         return 0;
     }
     WidgetWindowPorts SearchEntryPorts(){
@@ -1696,7 +1705,8 @@ struct OrganizerSession::Impl {
         ports.showCloseButton=false;
         ports.cornerRadius=[](float,float){return 22.f;};
         ports.draw=[](WidgetCanvas& canvas,float w,float h){
-            canvas.Rounded({12,12,w-24,h-24},(h-24)/2,0x172131,.85f);
+            canvas.Rounded({SearchFieldInset, SearchFieldInset, w - 2 * SearchFieldInset, h - 2 * SearchFieldInset},
+                           (h - 2 * SearchFieldInset) / 2, 0x172131, .85f);
             const float x=41,y=h/2-1;
             canvas.AnnularSector(x,y,6.5f,8.f,0,360,0xffffff,.82f);
             canvas.Line(x+5.5f,y+5.5f,x+10,y+10,0xffffff,.82f,1.6f);
@@ -1718,6 +1728,13 @@ struct OrganizerSession::Impl {
             bounds.placed=true;bounds.x=root.bounds->x;bounds.y=root.bounds->y;
             const auto monitor=MonitorFromPoint({bounds.x,bounds.y},MONITOR_DEFAULTTONEAREST);
             bounds.width=lume::window::FitLength(bounds.width,widget_placement::MonitorFitScale(monitor),SearchLimits.minWidth);
+            MONITORINFO info{sizeof(info)};
+            UINT xDpi = 96, yDpi = 96;
+            if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &xDpi, &yDpi))) yDpi = 96;
+            if (GetMonitorInfoW(monitor, &info)) {
+                const LONG lastTop = info.rcWork.bottom - MulDiv(bounds.height + SearchResultClearance, static_cast<int>(yDpi), 96);
+                bounds.y = std::min<LONG>(bounds.y, std::max(info.rcWork.top, lastTop));
+            }
         }
         return bounds;
     }
@@ -2316,7 +2333,7 @@ struct OrganizerSession::Impl {
     std::function<void(uint32_t)> glassInherit;
     std::function<void()> glassChanged;
     DesktopOrganizerSource desktopSource;
-    std::function<void(HWND)> openLaunchpad;
+    std::function<void(HWND, RECT)> openLaunchpad;
     std::unique_ptr<NativeWidgetWindow> searchEntry;
     std::optional<POINT> searchPress;
 };
@@ -2324,7 +2341,7 @@ OrganizerSession::OrganizerSession(HINSTANCE instance,std::string path,Notify no
     settings::IFileStore* files,OpenTarget open,DragTargets drag,bool automaticDesktop,std::vector<std::wstring> desktopRoots,ShellContextMenu shellContextMenu):
     impl_(std::make_unique<Impl>(instance,std::move(path),std::move(notify),std::move(settings),files,std::move(open),std::move(drag),automaticDesktop,std::move(desktopRoots),std::move(shellContextMenu))){}
 OrganizerSession::~OrganizerSession()=default;
-void OrganizerSession::SetLaunchpadOpener(std::function<void(HWND)> open){impl_->openLaunchpad=std::move(open);}
+void OrganizerSession::SetLaunchpadOpener(std::function<void(HWND, RECT)> open){impl_->openLaunchpad=std::move(open);}
 bool OrganizerSession::RenameCollection(std::string_view id,std::string_view title){
     const auto name=organizer::SanitizeTitle(title);
     if(!name||!organizer::Find(impl_->state,id))return false;

@@ -32,12 +32,12 @@ struct State {
     Com<IDWriteFactory> write;
     Com<ID2D1Factory> draw;
     Com<ID2D1DCRenderTarget> target;
-    bool multiline=false,redraw=true,dragging=false,composing=false;
+    bool multiline=false,redraw=true,dragging=false,composing=false,showComposition=true;
     bool syncing=false,alive=true;
     unsigned references=1;
     UINT32 anchor=0,active=0,previousStart=0,previousEnd=0;
     UINT32 compositionStart=0,compositionCursor=0;
-    std::wstring composition;
+    std::wstring composition, committedBeforeComposition;
     std::wstring cue;
     bool cueWhenFocused=false;
     float scrollX=0,scrollY=0,lineHeight=16;
@@ -82,7 +82,8 @@ struct Frame {
                 if(s.multiline){rect.top=edit.top;rect.bottom=edit.bottom;}
             }
         }
-        text=Text(s);nativeLength=static_cast<UINT32>(text.size());
+        text = s.composing && !s.showComposition ? s.committedBeforeComposition : Text(s);
+        nativeLength = static_cast<UINT32>(text.size());
         if(s.kind==Kind::Edit&&text.empty()&&!s.composing&&!s.cue.empty()&&
             (s.cueWhenFocused||GetFocus()!=s.hwnd)){
             text=s.cue;placeholder=true;
@@ -141,7 +142,7 @@ struct Frame {
     }
     UINT32 DisplayPosition(const State& s,UINT32 position) const {
         if(s.composing&&position>=s.compositionStart){
-            if(position==s.compositionStart)return position+std::min(s.compositionCursor,static_cast<UINT32>(s.composition.size()));
+            if(position==s.compositionStart && s.showComposition)return position+std::min(s.compositionCursor,static_cast<UINT32>(s.composition.size()));
             return position+compositionLength;
         }
         return position;
@@ -474,12 +475,23 @@ LRESULT CALLBACK Procedure(HWND hwnd,UINT message,WPARAM w,LPARAM l){
             }
             return 0;
         }
-        if(message==WM_IME_STARTCOMPOSITION){Selection(s);s.composing=true;s.compositionStart=std::min(s.anchor,s.active);}
+        // Suppress the default composition window while leaving the IME candidate UI enabled.
+        if (message == WM_IME_SETCONTEXT && !s.showComposition) l &= ~static_cast<LPARAM>(ISC_SHOWUICOMPOSITIONWINDOW);
+        if (message == WM_IME_STARTCOMPOSITION) {
+            Selection(s);
+            s.composing = true;
+            s.compositionStart = std::min(s.anchor, s.active);
+            if (!s.showComposition) s.committedBeforeComposition = Text(s);
+        }
         if(message==WM_IME_COMPOSITION){
             if(l&GCS_RESULTSTR){s.composition.clear();s.compositionCursor=0;}
-            else if(l&GCS_COMPSTR)ReadComposition(s);
+            else if(s.showComposition && (l&GCS_COMPSTR))ReadComposition(s);
         }
-        if(message==WM_IME_ENDCOMPOSITION){s.composing=false;s.composition.clear();}
+        if (message == WM_IME_ENDCOMPOSITION || message == WM_KILLFOCUS) {
+            s.composing = false;
+            s.composition.clear();
+            s.committedBeforeComposition.clear();
+        }
     }
     const auto result=s.Native(message,w,l);
     if(!s.alive)return result;
@@ -493,8 +505,10 @@ LRESULT CALLBACK Procedure(HWND hwnd,UINT message,WPARAM w,LPARAM l){
             Selection(s);
             if(message==WM_IME_COMPOSITION&&(l&GCS_RESULTSTR)){
                 s.compositionStart=s.active;
-                if(l&GCS_COMPSTR)ReadComposition(s);
+                if (!s.showComposition) s.committedBeforeComposition = Text(s);
+                else if(l&GCS_COMPSTR)ReadComposition(s);
             }
+            if (message == WM_IME_CHAR && s.composing && !s.showComposition) s.committedBeforeComposition = Text(s);
             if(message==EM_SETSEL&&static_cast<int>(w)>=0){
                 const auto length=static_cast<UINT32>(s.Native(WM_GETTEXTLENGTH));
                 s.anchor=std::min(static_cast<UINT32>(w),length);
@@ -507,7 +521,7 @@ LRESULT CALLBACK Procedure(HWND hwnd,UINT message,WPARAM w,LPARAM l){
     return result;
 }
 }
-bool Attach(HWND control){
+bool Attach(HWND control, bool showComposition){
     if(!IsWindow(control))return false;
     if(GetPropW(control,kProperty))return true;
     wchar_t name[32]{};GetClassNameW(control,name,32);
@@ -520,6 +534,7 @@ bool Attach(HWND control){
     else return false;
     auto state=std::make_unique<State>();auto& s=*state;
     s.hwnd=control;s.kind=kind;s.multiline=kind==Kind::Edit&&(style&ES_MULTILINE);
+    s.showComposition = showComposition;
     if(FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),reinterpret_cast<IUnknown**>(s.write.Out()))))return false;
     if(FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,s.draw.Out())))return false;
     // Font handles and HWND client rectangles are already in device pixels.

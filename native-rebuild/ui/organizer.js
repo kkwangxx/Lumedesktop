@@ -30,7 +30,7 @@ export function organizerNotice(state,{previousStatus,hasInlineStatus=false}={})
   return null;
 }
 export function organizerPage(state,tab='settings'){
-  const description=t('点击桌面搜索框，打开与 Dock 共用的启动台浮窗。','Click the desktop search box to open the same Launchpad panel as the Dock.');
+  const description=t('点击桌面搜索框，在下方浏览启动台项目。','Click the desktop search box to browse Launchpad items below it.');
   const disabled=state.organizerStatus==='saving',p=state.organizer;
   const body=tab==='settings'?
     settingsGroup(`<div class="setting-row organizer-title-row">
@@ -46,8 +46,8 @@ export function organizerPage(state,tab='settings'){
     `<div class="setting-row"><label>${t('自动收纳新图标','Collect new icons')}</label>${toggle(p.collectNew??true,t('自动收纳新图标','Collect new icons'),'organizer-collect-new',disabled)}</div>`,t('自动收纳','Automatic collection'))+
     settingsReset('organizer-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3>
-      <p>${t('点击桌面搜索框后直接输入名称。使用方向键选择结果，按 Enter 打开，按 Esc 关闭。','Click the desktop search box and type a name. Use the arrow keys to select a result, Enter to open it, and Esc to close.')}</p>
-      <p>${t('启动台默认显示桌面图标和手动添加的项目。点击加号可添加应用、快捷方式、文件或文件夹，也可新建收纳。','Launchpad shows desktop icons and manually added items. Use the plus button to add apps, shortcuts, files or folders, or to create a collection.')}</p>
+      <p>${t('点击桌面搜索框即可浏览项目，输入名称后筛选。使用方向键选择结果，按 Enter 打开，按 Esc 关闭。','Click the desktop search box to browse items, then type a name to filter. Use the arrow keys to select a result, Enter to open it, and Esc to close.')}</p>
+      <p>${t('启动台默认显示桌面图标和手动添加的项目。Dock 中的启动台默认全屏打开，点击其中的加号可添加项目或新建收纳。','Launchpad shows desktop icons and manually added items. Open it from the Dock for the full-screen view. Use the plus button there to add items or create a collection.')}</p>
       <p>${t('在收纳内右键单击项目，可以将它移出收纳，保留原文件。','Right-click an item in a collection to remove it while keeping the original file.')}</p>
       <p>${t('开启「自动收纳新图标」后，桌面上新出现的项目会自动收集到「新增」；关闭后不再自动收集到「新增」。','When Collect new icons is enabled, new desktop items are collected in New. When it is disabled, new items are no longer collected there.')}</p>
     </div>`;

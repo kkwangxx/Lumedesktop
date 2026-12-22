@@ -69,8 +69,9 @@ test('production pages fill square corners and keep native slider fill at every 
             const panel = preview.querySelector('.desktop-preview-grid');
             const dock = preview.querySelector('.desktop-preview-dock');
             const panelBounds = panel.getBoundingClientRect();
-            return getComputedStyle(panel).opacity === '1' && getComputedStyle(dock).opacity === '1' &&
-              panelBounds.width < preview.clientWidth && panelBounds.bottom < dock.getBoundingClientRect().top;
+            return getComputedStyle(panel).opacity === '1' && getComputedStyle(dock).opacity === '0' &&
+              Math.abs(panelBounds.width - preview.clientWidth) < 2 &&
+              Math.abs(panelBounds.height - preview.clientHeight) < 2;
           }, undefined, {timeout: 3000});
           await page.locator('[data-home-settings]').click();
           await page.waitForFunction(() => document.querySelector('[data-home-configuration]').getBoundingClientRect().top <= 2);

@@ -15,6 +15,7 @@
 #include "platform/windows/widget_ui/direct_write_text.h"
 #include "platform/windows/widget_ui/ui_font.h"
 #include <windowsx.h>
+#include <imm.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -31,7 +32,9 @@ constexpr const wchar_t* ClassName = lume::window_ids::LaunchpadClass;
 constexpr const wchar_t* DragGhostClass = L"LumeLaunchpadDragIcon";
 constexpr UINT DesktopChanged = WM_APP + 0x7a1, PresentSearchMessage = WM_APP + 0x7a2, FrameMessage = WM_APP + 0x7a5,
               RewarmMessage = WM_APP + 0x7a6;
-constexpr UINT_PTR CaretTimer = 0x7a3, RefreshTimer = 0x7a4, SearchTimer = 0x7a7;
+constexpr UINT_PTR CaretTimer = 0x7a3, RefreshTimer = 0x7a4, SearchTimer = 0x7a7, AnchorTimer = 0x7a8;
+constexpr float SearchRowHeight = 42, SearchGap = 6, SearchPadding = 8, SearchPagerHeight = 26;
+constexpr int SearchMaxRows = 8;
 // The live search field, whose first paint costs about a frame, takes over
 // only once the opened panel has been still for a moment.
 constexpr double SearchSettleSeconds = .12;
@@ -165,7 +168,8 @@ void ClipRoundCorners(WidgetBitmap& frame, float radius) {
 }
 }  // namespace
 
-LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bool collection,int iconScale, bool maximized) {
+LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bool collection, int iconScale,
+                                                   bool maximized, int panelScale) {
     Layout layout;
     layout.width = width;
     layout.height = height;
@@ -205,8 +209,11 @@ LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bo
     layout.add = {left + searchWidth + 12, 23 + top, addSize, addSize};
     layout.maximize = MaximizeAvailable ? WidgetRect{width - maxSize - 22, 25 + top, maxSize, maxSize} : WidgetRect{-1000, -1000, 0, 0};
     if (maximized) {
-        const float side = std::max(36.f, width * .07f);
-        layout.grid = {side, 80 + top + 24, width - 2 * side, std::max(60.f, height - 80 - top - 24 - 72)};
+        const float scale = static_cast<float>(panelScale) / 100;
+        const float gridWidth = std::min(width * .86f, PreferredWidth * 1.28f * scale);
+        const float availableHeight = std::max(60.f, height - 80 - top - 24 - 72);
+        const float gridHeight = std::min(availableHeight, PreferredHeight * 1.15f * scale);
+        layout.grid = {(width - gridWidth) / 2, 80 + top + 24 + (availableHeight - gridHeight) / 2, gridWidth, gridHeight};
         layout.page = {width / 2 - 50, height - 56, 100, 30};
         layout.previous = {width / 2 - 96, height - 56, 30, 30};
         layout.next = {width / 2 + 66, height - 56, 30, 30};
@@ -259,7 +266,10 @@ LaunchpadWindow::HitResult LaunchpadWindow::Hit(const Layout& layout, std::size_
 }
 
 struct LaunchpadWindow::Impl {
-    const bool compact;
+    const bool compact, dockFullscreen;
+    HWND desktopEntry = nullptr;
+    RECT entryBounds{};
+    float entryHeight = 0;
     struct ItemMotion {
         DockSpring x, y, scale{1, 0};
         bool placed = false;
@@ -298,7 +308,7 @@ struct LaunchpadWindow::Impl {
     float width = 0, height = 0;
     int panelScale=100,iconScale=100;RECT dockAnchor{};
     bool maximized = false;
-    bool Full() const { return MaximizeAvailable && maximized && !compact; }
+    bool Full() const { return !desktopEntry && (dockFullscreen || (MaximizeAvailable && maximized && !compact)); }
     float Radius() const { return Full() ? 0.f : CornerRadius; }
     DockSpring presence, spreadX{1, 0}, spreadY{1, 0};
     DockSpring collectionExpand;
@@ -636,9 +646,34 @@ struct LaunchpadWindow::Impl {
     }
     FrameClock clock;
     Impl(HINSTANCE i, LaunchpadPorts p, Presentation presentation)
-        : compact(presentation == Presentation::CollectionPopup), instance(i), ports(std::move(p)) {}
+        : compact(presentation == Presentation::CollectionPopup), dockFullscreen(presentation == Presentation::Fullscreen),
+          instance(i), ports(std::move(p)) {}
     ~Impl() { Stop(); }
-    Layout CurrentLayout() const { return compact ? PopupLayoutFor(width, height) : LayoutFor(width, height, collectionView,iconScale,Full()); }
+    Layout CurrentLayout() const {
+        if (desktopEntry) {
+            Layout layout;
+            layout.width = width;
+            layout.height = height;
+            layout.search = {0, 0, width, entryHeight};
+            if (collectionView) layout.back = {9, 0, 48, entryHeight};
+            const float top = entryHeight + SearchGap;
+            const float available = height - top - 2 * SearchPadding;
+            const int count = static_cast<int>(shown.size());
+            const int withoutPager = std::clamp(static_cast<int>(available / SearchRowHeight), 1, SearchMaxRows);
+            const bool pages = count > withoutPager;
+            const int capacity = pages ? std::clamp(static_cast<int>((available - SearchPagerHeight) / SearchRowHeight), 1, SearchMaxRows) : withoutPager;
+            layout.columns = 1;
+            layout.rows = std::clamp(count, 1, capacity);
+            layout.grid = {SearchPadding, top + SearchPadding, width - 2 * SearchPadding, layout.rows * SearchRowHeight};
+            const float footer = layout.grid.y + layout.grid.height;
+            layout.panel = {0, top, width, layout.grid.height + 2 * SearchPadding + (pages ? SearchPagerHeight : 0)};
+            layout.page = {width / 2 - 50, footer, 100, SearchPagerHeight};
+            layout.previous = {width / 2 - 86, footer, 28, SearchPagerHeight};
+            layout.next = {width / 2 + 58, footer, 28, SearchPagerHeight};
+            return layout;
+        }
+        return compact ? PopupLayoutFor(width, height) : LayoutFor(width, height, collectionView, iconScale, Full(), panelScale);
+    }
     WidgetRect TitleField() const { return compact ? CurrentLayout().search : WidgetRect{width / 2 - 120, height - 44, 240, 30}; }
     bool SearchReady() const {
         return visible && !closing && !renaming && !presenceMoving && !collectionMoving && !collectionClosing &&
@@ -804,7 +839,7 @@ struct LaunchpadWindow::Impl {
         window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, wc.lpszClassName, compact ? L"Lume 收纳" : L"Lume 启动台", WS_POPUP,
                                  0, 0, 1, 1, nullptr, nullptr, instance, this);
         if (!window) return false;
-        window_layer::Register(window,window_layer::Kind::Popup);
+        window_layer::Register(window, Full() ? window_layer::Kind::ExplicitTool : window_layer::Kind::Popup);
         // Drop files or Windows shell items onto a collection or the flat grid.
         // The target is attached to this window only; it never touches Explorer.
         dropTarget.Attach(window,
@@ -856,16 +891,16 @@ struct LaunchpadWindow::Impl {
         if (opening) {
             mainPage = page; mainQuery = query;
             FreezeSearch();
-            Paint(); // Include the exact input text in the collection backdrop.
-            collectionSharp = std::make_shared<const WidgetBitmap>(bitmap);
-            // Snapshot the main grid before switching content. The expanded
-            // collection is drawn over this genuinely blurred frame.
-            auto blurred = Blur(bitmap, std::max(1, MulDiv(20, static_cast<int>(dpi), 96)));
-            collectionBackground = blurred.pixels.empty()
-                ? nullptr : std::make_shared<const WidgetBitmap>(std::move(blurred));
+            if (!desktopEntry) {
+                Paint(); // Include the exact input text in the collection backdrop.
+                collectionSharp = std::make_shared<const WidgetBitmap>(bitmap);
+                auto blurred = Blur(bitmap, std::max(1, MulDiv(20, static_cast<int>(dpi), 96)));
+                collectionBackground = blurred.pixels.empty()
+                    ? nullptr : std::make_shared<const WidgetBitmap>(std::move(blurred));
+            }
             collectionExpand = {0, 0};
             collectionFrom = {width / 2, height / 2, 1, 1};
-            const auto mainLayout = LayoutFor(width, height, false,iconScale);
+            const auto mainLayout = CurrentLayout();
             const auto entries = PageEntries();
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 if (!entries[i].collection || entries[i].collectionId != id) continue;
@@ -963,7 +998,7 @@ struct LaunchpadWindow::Impl {
         renameQuery = query;
         renamePage = page;
         renameId = std::move(id);
-        renameTile = !collectionView;
+        renameTile = !collectionView && !desktopEntry;
         renaming = true;
         SetWindowLongPtrW(search, GWL_STYLE, (GetWindowLongPtrW(search, GWL_STYLE) & ~(ES_CENTER | ES_RIGHT)) | ES_CENTER);
         searchDpi = 0;
@@ -1048,13 +1083,38 @@ struct LaunchpadWindow::Impl {
         dpi = GetDpiForWindow(window);
         if (!dpi) dpi = 96;
         const auto px = [&](float dip) { return static_cast<int>(std::lround(dip * static_cast<float>(dpi) / 96)); };
+        if (desktopEntry || Full()) {
+            if (desktopEntry) {
+                entryHeight = static_cast<float>(dockBounds.bottom - dockBounds.top) * 96 / dpi;
+                const LONG bottom = std::min<LONG>(info.rcWork.bottom, dockBounds.bottom + px(
+                    SearchGap + 2 * SearchPadding + SearchMaxRows * SearchRowHeight + SearchPagerHeight));
+                if (bottom - dockBounds.bottom < px(SearchGap + 2 * SearchPadding + SearchRowHeight + SearchPagerHeight)) return false;
+                final = {dockBounds.left, dockBounds.top, dockBounds.right, bottom};
+            } else {
+                final = info.rcMonitor;
+                const LONG w = final.right - final.left, h = final.bottom - final.top;
+                const double pixels = static_cast<double>(w) * h;
+                const double scale = std::min({1., 8192. / w, 8192. / h, std::sqrt(16000000. / pixels)});
+                if (scale < 1.) {
+                    const LONG fittedWidth = static_cast<LONG>(w * scale), fittedHeight = static_cast<LONG>(h * scale);
+                    final.left += (w - fittedWidth) / 2;
+                    final.top += (h - fittedHeight) / 2;
+                    final.right = final.left + fittedWidth;
+                    final.bottom = final.top + fittedHeight;
+                }
+            }
+            width = static_cast<float>(final.right - final.left) * 96 / dpi;
+            height = static_cast<float>(final.bottom - final.top) * 96 / dpi;
+            dockAnchor = dockBounds;
+            return width >= 160 && height > 0;
+        }
         const int workWidth = info.rcWork.right - info.rcWork.left;
         const int gap = px(16);
         if (dockEdge != dock::Edge::Bottom) {
-            const auto inside = SpaceInsideDock(info.rcWork, dockBounds, dockEdge, Full() ? gap / 2 : gap);
+            const auto inside = SpaceInsideDock(info.rcWork, dockBounds, dockEdge, gap);
             const LONG maxWidth = inside.right - inside.left, maxHeight = inside.bottom - inside.top;
-            const LONG w = Full() ? maxWidth : std::min<LONG>(maxWidth - px(16), px(compact ? 390.f : PreferredWidth * panelScale / 100.f));
-            const LONG h = Full() ? maxHeight : std::min<LONG>(maxHeight - px(16), px(compact ? 400.f : PreferredHeight * panelScale / 100.f));
+            const LONG w = std::min<LONG>(maxWidth - px(16), px(compact ? 390.f : PreferredWidth * panelScale / 100.f));
+            const LONG h = std::min<LONG>(maxHeight - px(16), px(compact ? 400.f : PreferredHeight * panelScale / 100.f));
             if (w < px(compact ? 280.f : 480.f) || h < px(compact ? 280.f : 320.f)) return false;
             const POINT origin = DockPopupOrigin(inside, dockBounds, dockEdge, w, h);
             final = {origin.x, origin.y, origin.x + w, origin.y + h};
@@ -1064,16 +1124,6 @@ struct LaunchpadWindow::Impl {
             return true;
         }
         const int below = dockBounds.bottom > dockBounds.top ? dockBounds.top - gap : info.rcWork.bottom - gap;
-        if (Full()) {
-            // The whole work area above the Dock, so dragging an item down to
-            // the Dock still hands it over.
-            const int bottom = std::min(static_cast<int>(info.rcWork.bottom), below + gap / 2);
-            if (bottom - info.rcWork.top < px(320.f) || workWidth < px(480.f)) return false;
-            final = {info.rcWork.left, info.rcWork.top, info.rcWork.right, bottom};
-            width = static_cast<float>(workWidth) * 96 / dpi;
-            height = static_cast<float>(bottom - info.rcWork.top) * 96 / dpi;
-            dockAnchor=dockBounds;return true;
-        }
         const int w = std::min(px(compact ? 390.f : PreferredWidth*static_cast<float>(panelScale)/100), workWidth - px(40));
         const int h = std::min(px(compact ? 400.f : PreferredHeight*static_cast<float>(panelScale)/100), static_cast<int>(below - info.rcWork.top - gap));
         if (w < px(compact ? 280.f : 480.f) || h < px(compact ? 280.f : 320.f)) return false;
@@ -1112,9 +1162,16 @@ struct LaunchpadWindow::Impl {
         if(!visible)return true;
         PositionSearch();return Paint();
     }
-    bool Show(RECT dockBounds, bool nextFrosted, bool nextTransparent, bool prepareOnly, dock::Edge edge, bool nextAcrylic) {
-        if (!Create()) return false;
+    bool Show(RECT dockBounds, bool nextFrosted, bool nextTransparent, bool prepareOnly, dock::Edge edge,
+              bool nextAcrylic, HWND entry = nullptr) {
         if (prepareOnly && (visible || closing)) return true;
+        if (desktopEntry != entry || (entry && !EqualRect(&dockAnchor, &dockBounds))) {
+            Hide();
+            Stop();
+            desktopEntry = entry;
+        }
+        if (desktopEntry && !GetWindowRect(desktopEntry, &entryBounds)) return false;
+        if (!Create()) return false;
         FinishDragDiagnostics("reopened");
         FlushDragDiagnostics();
         frosted = nextFrosted;
@@ -1124,10 +1181,11 @@ struct LaunchpadWindow::Impl {
         dockEdge = edge;
         BOOL animate = TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
-        reducedMotion = !animate;
+        // Keep monitor-sized frames and the desktop search edit at their final bounds.
+        reducedMotion = Full() || desktopEntry || !animate;
         if(!Geometry(dockBounds))return false;
         lastDock = dockBounds;
-        if (!prepareOnly) rewarm = true;
+        if (!prepareOnly) rewarm = !desktopEntry;
         openingPainted = false;
         // Reopened while still closing on the glass: continue from where the close
         // is now, on a fresh opening timeline (the close's must not play on).
@@ -1192,7 +1250,7 @@ struct LaunchpadWindow::Impl {
             spreadY = {DropletY, 0};
             return true;
         }
-        SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(window, Full() ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         ShowWindow(window, SW_SHOW);
         holdUntil = AnimationSeconds() + .12;
         SetForegroundWindow(window);
@@ -1209,6 +1267,7 @@ struct LaunchpadWindow::Impl {
             SetFocus(search);
         }
         watch = dock_sources::WatchDesktop(window, DesktopChanged);
+        if (desktopEntry) SetTimer(window, AnchorTimer, 120, nullptr);
         BeginTrace();
         if (reducedMotion && !BeginSearch()) { Hide(); return false; }
         Animate();
@@ -1259,7 +1318,7 @@ struct LaunchpadWindow::Impl {
         if (GetCapture() == window) ReleaseCapture();
         dock_sources::StopWatching(watch);
         watch = 0;
-        if (window) KillTimer(window, RefreshTimer);
+        if (window) { KillTimer(window, RefreshTimer); KillTimer(window, AnchorTimer); }
         if (reducedMotion || !window) Finish();
         else Animate();
         if (ports.visibility) ports.visibility();
@@ -1275,7 +1334,7 @@ struct LaunchpadWindow::Impl {
         closing = false;
         visible = false;
         clock.Pause();
-        if (window) ShowWindow(window, SW_HIDE);
+        if (window) { KillTimer(window, AnchorTimer); ShowWindow(window, SW_HIDE); }
         presenceMoving = false;
         hover = -1;
         hoverKind = HitKind::None;
@@ -1406,10 +1465,44 @@ struct LaunchpadWindow::Impl {
         const int y = final.top + (final.bottom - final.top - h) / 2 + static_cast<int>(std::lround(sink));
         return {x, y, x + w, y + h};
     }
+    void DrawDesktopSearch(const Layout& layout) {
+        const auto& field = layout.search;
+        canvas->Rounded(field, field.height / 2, 0x172131, 1.f);
+        canvas->Rounded(layout.panel, 14, 0x182231, .97f);
+        const float x = 29, y = field.height / 2 - 1;
+        if (collectionView) {
+            canvas->Line(x + 3, y - 6, x - 3, y, 0xffffff, .85f, 1.6f);
+            canvas->Line(x - 3, y, x + 3, y + 6, 0xffffff, .85f, 1.6f);
+        } else {
+            canvas->AnnularSector(x, y, 6.5f, 8.f, 0, 360, 0xffffff, .82f);
+            canvas->Line(x + 5.5f, y + 5.5f, x + 10, y + 10, 0xffffff, .82f, 1.6f);
+        }
+        const auto text = DesktopSearchTextRect(layout);
+        if (searchFrame && !renaming) canvas->ImageFrame(searchFrame, text, 1.f);
+        const auto items = PageEntries();
+        if (items.empty()) canvas->Text(query.empty() ? L"没有可启动的项目" : L"没有找到匹配的项目", layout.grid,
+                                       14, 0xffffff, .65f, false, WidgetTextAlign::Center);
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            const auto& entry = items[i];
+            const auto row = Cell(layout, static_cast<int>(i));
+            if (static_cast<int>(i) == hover || static_cast<int>(i) == keyboardIndex)
+                canvas->Rounded({row.x + 5, row.y + 3, row.width - 10, row.height - 6}, 8, 0x77a8ff, .27f);
+            const WidgetRect icon{row.x + 14, row.y + (row.height - 24) / 2, 24, 24};
+            const auto& path = entry.collection && !entry.previewPaths.empty() ? entry.previewPaths.front() : entry.path;
+            const auto image = ports.icon ? ports.icon(path) : nullptr;
+            if (image) canvas->ImageBitmap(image, icon, 1.f);
+            else canvas->Rounded(icon, 6, 0xffffff, .18f);
+            const WidgetRect label{row.x + 51, row.y, row.width - 70, row.height};
+            canvas->Text(FitText(*canvas, OrganizerWide(entry.name), label.width, 15), label, 15, 0xffffff, .96f);
+        }
+        DrawPager(layout, 1.f);
+    }
     void DrawContent() {
+        const auto layout = CurrentLayout();
+        if (desktopEntry) { DrawDesktopSearch(layout); return; }
         const float s = CollectionScale(), alpha = CollectionAlpha();
         const auto R = [this](const WidgetRect& r) { return MapCollectionRect(r); };
-        const auto layout = CurrentLayout();
+        if (Full() && !acrylic) canvas->Rounded(layout.panel, 0, 0x172131, transparent ? .68f : .34f);
         if(acrylic){
             const POINT origin{final.left,final.top};
             PaintAcrylic(*canvas,window,glass_scope::Dock,{0,0,width,height},Radius(),&origin);
@@ -1486,7 +1579,14 @@ struct LaunchpadWindow::Impl {
             if (IsDragged(items[i])) { floating = static_cast<int>(i); continue; }
             DrawItem(items[i], i, layout, s, false);
         }
-        // Pager.
+        DrawPager(layout, s);
+        // The ghost window paints the dragged item; the in-panel copy is only a
+        // fallback for a ghost that could not be created.
+        if (floating >= 0 && !ghost)
+            DrawItem(items[static_cast<std::size_t>(floating)], static_cast<std::size_t>(floating), layout, s, true);
+    }
+    void DrawPager(const Layout& layout, float s) {
+        const auto R = [this](WidgetRect r) { return desktopEntry ? r : MapCollectionRect(r); };
         const int pages = Pages();
         if (pages > 1) {
             const auto chevron = [&](WidgetRect r, bool left, float alpha) {
@@ -1500,10 +1600,6 @@ struct LaunchpadWindow::Impl {
             canvas->Text(std::to_wstring(page + 1) + L" / " + std::to_wstring(pages), R(layout.page), 14 * s, 0xffffff, .8f,
                          false, WidgetTextAlign::Center);
         }
-        // The ghost window paints the dragged item; the in-panel copy is only a
-        // fallback for a ghost that could not be created.
-        if (floating >= 0 && !ghost)
-            DrawItem(items[static_cast<std::size_t>(floating)], static_cast<std::size_t>(floating), layout, s, true);
     }
     void DrawItem(const dock::Entry& entry, std::size_t index, const Layout& layout, float s, bool floating) {
         const auto cell = Cell(layout, static_cast<int>(index));
@@ -1565,7 +1661,7 @@ struct LaunchpadWindow::Impl {
         const bool finished = canvas->Finish(bitmap);
         if (traceStarted) { dragDiagnostics.readbackMs += ui_stall::Now() - phaseStarted; phaseStarted = ui_stall::Now(); }
         if (!finished) return false;
-        if (collectionView && !compact) ClipRoundCorners(bitmap, Radius() * static_cast<float>(dpi) / 96);
+        if (collectionView && !compact && !desktopEntry) ClipRoundCorners(bitmap, Radius() * static_cast<float>(dpi) / 96);
         const bool uploaded = surface.Upload(bitmap);
         if (traceStarted) dragDiagnostics.uploadMs += ui_stall::Now() - phaseStarted;
         if (!uploaded) return false;
@@ -1650,7 +1746,7 @@ struct LaunchpadWindow::Impl {
                 !animationCanvas->Finish(animationBitmap) || !animationSurface.Upload(animationBitmap) ||
                 !animationSurface.Compose(window, origin, size, {}, opacity)) return false;
         } else if (!surface.Compose(window, origin, size, {}, opacity)) return false;
-        if (transparent || acrylic) {
+        if (desktopEntry || transparent || acrylic) {
             if (material.State() != WidgetMaterialState::Detached) material.Detach();
             lastMaterial = {};
             return true;
@@ -1940,7 +2036,7 @@ struct LaunchpadWindow::Impl {
                                  window, nullptr, instance, nullptr);
         if (!search) return false;
         window_layer::Register(search,window_layer::Kind::Popup,window);
-        if (!direct_write_edit::Attach(search)) { DestroyWindow(search); search = nullptr; return false; }
+        if (!direct_write_edit::Attach(search, false)) { DestroyWindow(search); search = nullptr; return false; }
         SetPropW(search, L"LumeLaunchpadSearch", reinterpret_cast<HANDLE>(this));
         searchProcedure = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(search, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(SearchProcedure)));
         SendMessageW(search, EM_SETLIMITTEXT, 120, 0);
@@ -2016,19 +2112,23 @@ struct LaunchpadWindow::Impl {
         searchFrame.reset();
         composing = false;
     }
+    static WidgetRect DesktopSearchTextRect(const Layout& layout) {
+        return {53, 4, layout.search.width - 71, layout.search.height - 8};
+    }
     void PositionSearch() {
         if (!search || !window) return;
         const auto layout = CurrentLayout();
         const float scale = static_cast<float>(dpi) / 96;
         const auto field = renaming && collectionView ? TitleField() : layout.search;
-        const WidgetRect r = renaming && collectionView && !compact ? WidgetRect{field.x + 4, field.y, field.width - 8, field.height}
+        const WidgetRect r = desktopEntry ? DesktopSearchTextRect(layout)
+                            : renaming && collectionView && !compact ? WidgetRect{field.x + 4, field.y, field.width - 8, field.height}
                             : compact ? WidgetRect{layout.search.x, layout.search.y + 2, layout.search.width, layout.search.height - 4}
                                     : WidgetRect{layout.search.x + 40, layout.search.y + 8, layout.search.width - 56, layout.search.height - 16};
         SetWindowPos(search, nullptr, final.left + static_cast<int>(r.x * scale), final.top + static_cast<int>(r.y * scale),
                      static_cast<int>(r.width * scale), static_cast<int>(r.height * scale), SWP_NOACTIVATE | SWP_NOZORDER);
         if (searchDpi != dpi) {
             searchDpi = dpi;
-            const auto replacement = CreateFontW(-MulDiv(compact || (renaming && collectionView) ? 17 : 14, static_cast<int>(dpi), 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            const auto replacement = CreateFontW(-MulDiv(desktopEntry || compact || (renaming && collectionView) ? 17 : 14, static_cast<int>(dpi), 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                                                  DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
                                                  DEFAULT_PITCH, ui_font::Family(L"搜索"));
             if (replacement) {
@@ -2088,8 +2188,8 @@ struct LaunchpadWindow::Impl {
                 text.bottom = rect.bottom;
                 const BYTE channel = pass ? 255 : 140;
                 direct_write::Style style;
-                style.size = 14.f * static_cast<float>(dpi) / 96.f;
-                direct_write::Draw(dib.dc, collectionView ? L"搜索当前收纳" : L"搜索桌面项目", text, RGB(channel, channel, channel), style);
+                style.size = (desktopEntry ? 17.f : 14.f) * static_cast<float>(dpi) / 96.f;
+                direct_write::Draw(dib.dc, collectionView ? L"搜索当前收纳" : desktopEntry ? L"搜索应用、文件或收纳" : L"搜索桌面项目", text, RGB(channel, channel, channel), style);
             }
             GUITHREADINFO caret{};
             caret.cbSize = sizeof(caret);
@@ -2197,7 +2297,7 @@ struct LaunchpadWindow::Impl {
         if (message == WM_CHAR && (w == L'\r' || w == VK_ESCAPE)) return 0;
         if (message == WM_MOUSEWHEEL) { self->Turn(GET_WHEEL_DELTA_WPARAM(w) > 0 ? -1 : 1); return 0; }
         if (message == WM_IME_STARTCOMPOSITION) self->composing = true;
-        if (message == WM_IME_ENDCOMPOSITION) self->composing = false;
+        if (message == WM_IME_ENDCOMPOSITION || message == WM_KILLFOCUS) self->composing = false;
         if (message == WM_KEYDOWN && !self->composing) {
             if (self->renaming) {
                 if (w == VK_ESCAPE) { self->EndRename(false); return 0; }
@@ -2214,10 +2314,20 @@ struct LaunchpadWindow::Impl {
         if (self->search != hwnd) return result;
         switch (message) {
         case WM_CHAR: case WM_SETTEXT: case WM_PASTE: case WM_CUT: case WM_CLEAR: case WM_UNDO:
-        case EM_REPLACESEL: case WM_IME_COMPOSITION: case WM_IME_ENDCOMPOSITION: {
+        case EM_REPLACESEL: case WM_IME_CHAR: case WM_IME_COMPOSITION: case WM_IME_ENDCOMPOSITION: {
             if (self->renaming) break;
+            const bool committed = message == WM_IME_CHAR ||
+                (message == WM_IME_COMPOSITION && (l & GCS_RESULTSTR) && !(l & GCS_COMPSTR));
+            if (self->composing && !committed) break;
             const auto next = OrganizerUtf8(self->SearchText());
-            if (!self->preparingSearch && next != self->query) { self->query = next; self->page = 0; self->Filter(); self->Animate(); self->Paint(); }
+            if (!self->preparingSearch && next != self->query) {
+                self->query = next;
+                self->page = 0;
+                self->Filter();
+                self->Animate();
+                self->Paint();
+                if (self->ports.visibility) self->ports.visibility();
+            }
             break;
         }
         default: break;
@@ -2226,7 +2336,7 @@ struct LaunchpadWindow::Impl {
         case WM_SETTEXT: case WM_SETFONT: case WM_SIZE: case WM_SETFOCUS: case WM_KILLFOCUS:
         case WM_CHAR: case WM_KEYDOWN: case WM_KEYUP: case WM_LBUTTONDOWN: case WM_LBUTTONUP:
         case EM_SETSEL: case EM_REPLACESEL: case WM_CUT: case WM_PASTE: case WM_CLEAR: case WM_UNDO:
-        case WM_IME_STARTCOMPOSITION: case WM_IME_COMPOSITION: case WM_IME_ENDCOMPOSITION:
+        case WM_IME_STARTCOMPOSITION: case WM_IME_COMPOSITION: case WM_IME_ENDCOMPOSITION: case WM_IME_CHAR:
             self->RequestSearchPaint(true);
             break;
         case WM_MOUSEMOVE: if (w & MK_LBUTTON) self->RequestSearchPaint(true); break;
@@ -2267,7 +2377,7 @@ struct LaunchpadWindow::Impl {
         case WM_ERASEBKGND: return 1;
         case WM_PAINT: { PAINTSTRUCT paint{}; BeginPaint(hwnd, &paint); EndPaint(hwnd, &paint); return 0; }
         case WM_ACTIVATE:
-            if (self->compact && LOWORD(w) == WA_INACTIVE && self->visible && !self->modal && !self->renaming && self->dragged < 0) {
+            if ((self->compact || self->desktopEntry) && LOWORD(w) == WA_INACTIVE && self->visible && !self->modal && !self->renaming && self->dragged < 0) {
                 const auto next = reinterpret_cast<HWND>(l);
                 wchar_t name[64]{}; GetClassNameW(next, name, 64);
                 if (GetWindow(next, GW_OWNER) != hwnd && wcscmp(name, lume::window_ids::WidgetMenuClass) != 0) self->Hide();
@@ -2278,6 +2388,12 @@ struct LaunchpadWindow::Impl {
             if (!w && self->visible && !self->modal) self->Hide();
             return 0;
         case WM_TIMER:
+            if (w == AnchorTimer) {
+                RECT bounds{};
+                if (!IsWindowVisible(self->desktopEntry) || !GetWindowRect(self->desktopEntry, &bounds) ||
+                    !EqualRect(&bounds, &self->entryBounds)) self->Hide();
+                return 0;
+            }
             if (w == SearchTimer) {
                 KillTimer(hwnd, SearchTimer);
                 self->searchTimerPending = false;
@@ -2363,7 +2479,7 @@ struct LaunchpadWindow::Impl {
                 if (traceStarted) self->RecordDragSample(DragSample::Pointer, ui_stall::Now() - traceStarted, x, y);
                 self->FlushDragDiagnostics();
             });
-            if (self->pressed >= 0 && (w & MK_LBUTTON) && self->query.empty()) {
+            if (!self->desktopEntry && self->pressed >= 0 && (w & MK_LBUTTON) && self->query.empty()) {
                 const POINT point{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                 const int threshold = MulDiv(static_cast<int>(DragThreshold), static_cast<int>(self->dpi), 96);
                 if (self->dragged < 0 && (std::abs(point.x - self->pressPoint.x) > threshold ||
@@ -2379,7 +2495,8 @@ struct LaunchpadWindow::Impl {
                     const POINT inside{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                     // Leaving the panel towards the Dock hands the drop to it.
                     const bool wasOutside = self->outside;
-                    self->outside = !PtInRect(&client, inside) && self->ports.dragOutside && self->ports.dragOutside(screen);
+                    self->outside = (self->Full() || !PtInRect(&client, inside)) &&
+                        self->ports.dragOutside && self->ports.dragOutside(screen);
                     if (!wasOutside && self->outside) {
                         // The Dock owns the insertion gap now; collapse the panel's
                         // own slot so the grid does not keep a stale preview.
@@ -2587,11 +2704,16 @@ bool LaunchpadWindow::Show(RECT bounds, bool frosted, dock::Edge edge, bool tran
 bool LaunchpadWindow::Prepare(RECT bounds, bool frosted, dock::Edge edge, bool transparent, bool acrylic) { return impl_->Show(bounds, frosted, transparent, true, edge, acrylic); }
 void LaunchpadWindow::Hide() { impl_->Hide(); }
 bool LaunchpadWindow::Visible() const { return impl_->visible; }
-void LaunchpadWindow::FocusSearch() {
-    if (!impl_->visible) return;
-    SetForegroundWindow(impl_->window);
-    if (impl_->search) SetFocus(impl_->search);
+bool LaunchpadWindow::ShowDesktopSearch(HWND entry, RECT searchBounds) {
+    if (!IsWindowVisible(entry)) return false;
+    if (impl_->visible && impl_->desktopEntry == entry && EqualRect(&impl_->dockAnchor, &searchBounds)) {
+        SetForegroundWindow(impl_->window);
+        if (impl_->search) SetFocus(impl_->search);
+        return true;
+    }
+    return impl_->Show(searchBounds, false, true, false, dock::Edge::Bottom, false, entry);
 }
+bool LaunchpadWindow::DesktopSearchVisible() const { return impl_->visible && impl_->desktopEntry; }
 void LaunchpadWindow::Refresh() {
     if (!impl_->visible) return;
     // Mid-opening, the new entries land once the glide settles (FrameMessage).

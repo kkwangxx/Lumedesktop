@@ -997,6 +997,31 @@ int main(int argc, char** argv) {
     Check(!launchpad.Visible(), "another program taking the foreground closes it");
     launchpad.Stop();
 
+    MONITORINFO searchMonitor{sizeof(searchMonitor)};
+    Check(GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &searchMonitor), "read desktop search work area");
+    const LONG entryLeft = searchMonitor.rcWork.left + 24, entryTop = searchMonitor.rcWork.top + 24;
+    const HWND entry = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, entryLeft, entryTop,
+        400, 52, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    Check(entry != nullptr, "create desktop search anchor");
+    ShowWindow(entry, SW_SHOWNOACTIVATE);
+    RECT searchAnchor{};
+    Check(GetWindowRect(entry, &searchAnchor) && launchpad.ShowDesktopSearch(entry, searchAnchor),
+          "open desktop search with the launchpad's items");
+    const HWND desktopEdit = launchpad.SearchHandle();
+    Check(launchpad.DesktopSearchVisible() && desktopEdit && launchpad.PageEntries().size() > 1 && launchpad.Pages() > 1,
+          "empty desktop search makes the launchpad inventory available immediately");
+    SendMessageW(desktopEdit, WM_IME_STARTCOMPOSITION, 0, 0);
+    SetWindowTextW(desktopEdit, L"xiangmu");
+    Check(launchpad.PageEntries().size() > 1, "uncommitted pinyin does not filter results");
+    SetWindowTextW(desktopEdit, L"项目");
+    SendMessageW(desktopEdit, WM_IME_ENDCOMPOSITION, 0, 0);
+    const auto matches = launchpad.PageEntries();
+    Check(matches.size() == 1 && matches.front().collectionId == "c1", "confirmed Chinese text filters the shared inventory");
+    SendMessageW(desktopEdit, WM_KEYDOWN, VK_ESCAPE, 0);
+    Check(!launchpad.Visible() && IsWindowVisible(entry), "Escape dismisses the results and leaves the desktop search bar");
+    launchpad.Stop();
+    DestroyWindow(entry);
+
     // Dragging a launchpad item onto a collection tile moves it into the
     // collection instead of reordering it in the flat grid.
     std::vector<lume::dock::Entry> dropEntries{{"C:\\Items\\a.txt", "a", false},
