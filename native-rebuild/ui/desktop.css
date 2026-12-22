@@ -136,10 +136,17 @@
 }
 .desktop-preview-dock .desktop-preview-icon { width: 6.3cqw; }
 .desktop-preview-grid {
-  inset: 33% auto auto 50%;
+  inset: 17% auto 25% 50%;
   display: grid;
-  grid-template-columns: repeat(4, 8cqw);
-  gap: 1.25cqw 3.7cqw;
+  align-content: end;
+  grid-template-columns: repeat(4, 5.8cqw);
+  gap: .9cqw 2.9cqw;
+  padding: 3.5cqw 6cqw 2.5cqw;
+  border: 1px solid #c9d9ff77;
+  border-radius: 2.6cqw;
+  background: #33466b8c;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 .6cqw 2cqw #070d1c82;
   transform: translate(-50%, 1.6cqw) scale(.96);
   opacity: 0;
 }
@@ -163,10 +170,9 @@
 .desktop-preview-widgets div + div { display: flex; align-items: center; gap: 1cqw; }
 .desktop-preview-widgets .desktop-preview-icon { width: 4.8cqw; }
 [data-home-mode="launchpad"] .desktop-preview-grid { opacity: 1; transform: translateX(-50%); }
+[data-home-mode="launchpad"] .desktop-preview-search { top: 23%; width: 32%; z-index: 1; }
 [data-home-mode="launchpad"] .desktop-preview-clock,
-[data-home-mode="launchpad"] .desktop-preview-dock,
 [data-home-mode="widgets"] .desktop-preview-search { opacity: 0; }
-[data-home-mode="launchpad"] .desktop-preview-dock { transform: translate(-50%, 3.2cqw); }
 [data-home-mode="widgets"] .desktop-preview-widgets { opacity: 1; transform: translateY(0); }
 .desktop-preview-controls { display: flex; justify-content: center; gap: 7px; margin-top: 12px; }
 .desktop-preview-controls button {

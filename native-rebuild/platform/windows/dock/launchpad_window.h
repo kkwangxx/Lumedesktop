@@ -55,7 +55,7 @@ public:
         HitKind kind = HitKind::None;
         int index = -1;
     };
-    enum class Presentation { Launchpad, CollectionPopup, Fullscreen };
+    enum class Presentation { Launchpad, CollectionPopup };
     LaunchpadWindow(HINSTANCE, LaunchpadPorts, Presentation = Presentation::Launchpad);
     ~LaunchpadWindow();
     bool Show(RECT dock, bool frosted, dock::Edge edge = dock::Edge::Bottom, bool transparent = false, bool acrylic = false);
@@ -103,13 +103,12 @@ public:
     WidgetBitmap ContentSnapshot() const;
     // Testing: skip to the end of running animations.
     void Settle();
+    static constexpr float PreferredIconSize = 52;
     static constexpr int MaximizedRows = 5;
-    static constexpr float FullscreenIconSize = 88;
     // The maximize button is hidden for now (2026-11-06): no button, and a
     // saved maximized preference is ignored. Flip to true to bring it back.
     static constexpr bool MaximizeAvailable = false;
-    static Layout LayoutFor(float width, float height, bool collection = false, int iconScale = 100,
-                            bool maximized = false, int panelScale = 100);
+    static Layout LayoutFor(float width, float height, bool collection = false,int iconScale = 100, bool maximized = false);
     static Layout PopupLayoutFor(float width, float height);
     static WidgetRect Cell(const Layout&, int index);
     static HitResult Hit(const Layout&, std::size_t itemsOnPage, int page, int pages, float x, float y,

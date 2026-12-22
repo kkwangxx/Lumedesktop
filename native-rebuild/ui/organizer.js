@@ -30,7 +30,7 @@ export function organizerNotice(state,{previousStatus,hasInlineStatus=false}={})
   return null;
 }
 export function organizerPage(state,tab='settings'){
-  const description=t('点击桌面搜索框，打开与 Dock 共用的全屏启动台。','Click the desktop search box to open the same full-screen Launchpad as the Dock.');
+  const description=t('点击桌面搜索框，打开与 Dock 共用的启动台浮窗。','Click the desktop search box to open the same Launchpad panel as the Dock.');
   const disabled=state.organizerStatus==='saving',p=state.organizer;
   const body=tab==='settings'?
     settingsGroup(`<div class="setting-row organizer-title-row">

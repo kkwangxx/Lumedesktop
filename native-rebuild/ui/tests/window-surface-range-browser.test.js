@@ -64,6 +64,14 @@ test('production pages fill square corners and keep native slider fill at every 
           assert.match(await previewIcons.first().evaluate(element => getComputedStyle(element).backgroundImage),/home-app-icons\.png/);
           await page.locator('[data-home-preview="launchpad"]').click();
           assert.equal(await page.locator('.desktop-showcase').getAttribute('data-home-mode'),'launchpad');
+          await page.waitForFunction(() => {
+            const preview = document.querySelector('.desktop-preview');
+            const panel = preview.querySelector('.desktop-preview-grid');
+            const dock = preview.querySelector('.desktop-preview-dock');
+            const panelBounds = panel.getBoundingClientRect();
+            return getComputedStyle(panel).opacity === '1' && getComputedStyle(dock).opacity === '1' &&
+              panelBounds.width < preview.clientWidth && panelBounds.bottom < dock.getBoundingClientRect().top;
+          }, undefined, {timeout: 3000});
           await page.locator('[data-home-settings]').click();
           await page.waitForFunction(() => document.querySelector('[data-home-configuration]').getBoundingClientRect().top <= 2);
           assert.equal(await page.locator('#desktop-config-heading').evaluate(element => element === document.activeElement),true);

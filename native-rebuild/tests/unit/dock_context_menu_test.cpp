@@ -764,6 +764,33 @@ void Scenario() {
         files.failWrites=false;
         session.HandlePage(lume::ui::ParsePageCommand(L"v1|dock|launchpadScale|100"));
         session.HandlePage(lume::ui::ParsePageCommand(L"v1|dock|launchpadIconScale|100"));
+        const auto launchpadSlot = DockWindow::Slot(items, 0);
+        const auto launchpadPoint = At(session, launchpadSlot.x + launchpadSlot.width / 2, 50);
+        SendMessageW(session.Handle(), WM_LBUTTONDOWN, MK_LBUTTON, launchpadPoint);
+        SendMessageW(session.Handle(), WM_LBUTTONUP, 0, launchpadPoint);
+        Pump(600);
+        const HWND launchpad = Find(L"LumeDockLaunchpad");
+        MONITORINFO monitor{sizeof(monitor)};
+        Check(launchpad && GetMonitorInfoW(MonitorFromWindow(launchpad, MONITOR_DEFAULTTONEAREST), &monitor),
+              "Dock opens a launchpad on its monitor");
+        const auto checkPanel = [&] {
+            RECT bounds{};
+            Check(IsWindowVisible(launchpad) && GetWindowRect(launchpad, &bounds) &&
+                  bounds.left > monitor.rcWork.left && bounds.right < monitor.rcWork.right &&
+                  bounds.top > monitor.rcWork.top && bounds.bottom < monitor.rcWork.bottom,
+                  "launchpad opens as a floating panel inside the work area");
+        };
+        checkPanel();
+        SendMessageW(launchpad, WM_CLOSE, 0, 0);
+        Pump(600);
+        const HWND searchEntry = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, monitor.rcWork.left + 32,
+            monitor.rcWork.top + 16, 150, 30, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        Check(searchEntry && session.OpenLaunchpadSearch(searchEntry), "desktop search near the top opens the same launchpad");
+        Pump(600);
+        checkPanel();
+        SendMessageW(launchpad, WM_CLOSE, 0, 0);
+        Pump(600);
+        DestroyWindow(searchEntry);
         for (const std::size_t index : {0u, 1u, 2u, 3u}) {
             const auto slot = DockWindow::Slot(items, index);
             RightClick(session, slot.x + slot.width / 2, 50);

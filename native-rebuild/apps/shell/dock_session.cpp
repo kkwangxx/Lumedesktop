@@ -416,8 +416,7 @@ struct DockSession::Impl {
                   ActiveDock().DragLeave();
                   return accepted;
               },
-              [this] { ActiveDock().DragLeave(); }},
-              LaunchpadWindow::Presentation::Fullscreen),
+              [this] { ActiveDock().DragLeave(); }}),
           collectionPopup(i, PopupPorts(), LaunchpadWindow::Presentation::CollectionPopup) {
         std::wstring module(32768, L'\0');
         const auto moduleLength = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
@@ -752,7 +751,7 @@ struct DockSession::Impl {
         const auto launchpadWindow = launchpad.Handle();
         const unsigned launchpadDpi = launchpadWindow ? GetDpiForWindow(launchpadWindow) : dpi;
         iconPixels = std::max(iconPixels, std::min(256u, static_cast<unsigned>(std::ceil(
-            LaunchpadWindow::FullscreenIconSize * std::max(96u, launchpadDpi) / 96 * prefs.launchpadIconScale / 100))));
+            LaunchpadWindow::PreferredIconSize * std::max(96u, launchpadDpi) / 96 * prefs.launchpadIconScale / 100))));
         // Keep the Dock's own icons first when the launchpad pushes the unique
         // path count past the cache bound. The cache validates before mutating,
         // so a rejected update still retains the previous visible icons.
@@ -1289,22 +1288,28 @@ struct DockSession::Impl {
     bool ToggleLaunchpad() {
         if (!prefs.launchpadEnabled || !ActiveDock().Visible()) return false;
         if (launchpad.Visible()) { launchpad.Hide(); return true; }
-        return ShowLaunchpad(ActiveDock().ScreenBounds());
+        return ShowLaunchpad(ActiveDock().ScreenBounds(), prefs.edge);
     }
-    bool ShowLaunchpad(RECT anchor) {
+    bool ShowLaunchpad(RECT anchor, dock::Edge edge) {
         collectionPopup.Hide();
         controlCenter.Close();
         if (launchpad.SetAppearance(prefs.launchpadScale, prefs.launchpadIconScale) &&
-            launchpad.Show(anchor, prefs.frosted, prefs.edge, prefs.transparent, prefs.acrylic)) return true;
+            launchpad.Show(anchor, prefs.frosted, edge, prefs.transparent, prefs.acrylic)) return true;
         error = "launchpad"; Changed(false);
         return false;
     }
     bool OpenLaunchpadSearch(HWND entry) {
         if (stopped || gameIdle) return false;
         if (launchpad.Visible()) { launchpad.FocusSearch(); return true; }
-        RECT anchor{};
-        if (!GetWindowRect(entry, &anchor) || !CreateHelper(prefs.enabled)) return false;
-        return ShowLaunchpad(anchor);
+        RECT entryBounds{};
+        if (!GetWindowRect(entry, &entryBounds)) return false;
+        const auto monitor = MonitorFromRect(&entryBounds, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info{sizeof(info)};
+        if (!GetMonitorInfoW(monitor, &info) || !CreateHelper(prefs.enabled)) return false;
+        // The desktop search box can be anywhere on this monitor. Anchor its
+        // launchpad to the work-area edge so there is room for the grid.
+        const RECT anchor{info.rcWork.left, info.rcWork.bottom - 1, info.rcWork.right, info.rcWork.bottom};
+        return ShowLaunchpad(anchor, dock::Edge::Bottom);
     }
     void OpenWindowsStart(bool quickLinks) {
         launchpad.Hide();
