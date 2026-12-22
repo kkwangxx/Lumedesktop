@@ -1,6 +1,7 @@
 #include "platform/windows/notification_area.h"
 #include "platform/windows/diagnostics/runtime_log.h"
 #include <dwmapi.h>
+#include <ole2.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -26,7 +27,7 @@ struct AutomationApartment {
 com_ptr<IUIAutomation> CreateAutomation() {
     com_ptr<IUIAutomation> automation;
     if (FAILED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(automation.ReleaseAndGetAddressOf()))) &&
-        FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(automation.ReleaseAndGetAddressOf())))) return nullptr;
+        FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(automation.ReleaseAndGetAddressOf())))) return nullptr;
     com_ptr<IUIAutomation2> limits;
     if (SUCCEEDED(automation.As(&limits))) {
         limits->put_ConnectionTimeout(500);

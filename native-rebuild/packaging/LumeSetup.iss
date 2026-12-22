@@ -15,6 +15,7 @@
 AppId=Lume.Desktop.Fork
 AppName=Lume
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}
 AppPublisher=Lume
 DefaultDirName={localappdata}\Programs\Lume
 DefaultGroupName=Lume

@@ -13,7 +13,9 @@ test('build and update policy identify the 1.1.8 release', () => {
 
 test('installer and GitHub Actions use the release filename', () => {
   const basename = `Lume-${version}-windows-x64-setup`;
-  assert.ok(read('packaging/LumeSetup.iss').split(/\r?\n/).includes(`OutputBaseFilename=${basename}`));
+  const setup = read('packaging/LumeSetup.iss').split(/\r?\n/);
+  assert.ok(setup.includes(`OutputBaseFilename=${basename}`));
+  assert.ok(setup.includes('VersionInfoVersion={#AppVersion}'));
   for (const source of ['packaging/package.ps1', '../.github/workflows/windows.yml'])
     assert.ok(read(source).includes(`${basename}.exe`));
 });
