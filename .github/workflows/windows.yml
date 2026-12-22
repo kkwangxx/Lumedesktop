@@ -58,9 +58,9 @@ jobs:
       - name: Test installer upgrade with locked animation DLLs
         shell: pwsh
         run: |
-          ./native-rebuild/packaging/verify-installer-upgrade.ps1 -Installer build-artifacts/packages/Lume-1.1.7-windows-x64-setup.exe -TempDirectory "$env:RUNNER_TEMP"
+          ./native-rebuild/packaging/verify-installer-upgrade.ps1 -Installer build-artifacts/packages/Lume-1.1.8-windows-x64-setup.exe -TempDirectory "$env:RUNNER_TEMP"
       - uses: actions/upload-artifact@v7.0.2
         with:
-          path: build-artifacts/packages/Lume-1.1.7-windows-x64-setup.exe
+          path: build-artifacts/packages/Lume-1.1.8-windows-x64-setup.exe
           archive: false
           if-no-files-found: error

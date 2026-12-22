@@ -219,7 +219,7 @@ test('Dock settings place control center after running apps and omit launchpad c
   const toggle=page=>page.match(/<[^>]*data-action="dock-system-tray"[^>]*>/)?.[0]||'';
   assert.ok(toggle(settings)&&!/aria-checked="true"/.test(toggle(settings)));
   assert.match(toggle(dockPage({...state,dock:{...state.dock,systemTray:true}},'settings')),/aria-checked="true"/);
-  assert.match(dockPage(state,'details'),/启动台显示桌面上的图标/);
+  assert.match(dockPage(state,'details'),/启动台显示桌面图标和手动添加的项目.*加号可添加应用/);
 });
 
 test('Dock sidebar has distinct localized navigation and the generated icon family',()=>{

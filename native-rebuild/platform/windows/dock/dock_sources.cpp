@@ -2,6 +2,7 @@
 #include "platform/windows/dock/dock_animation_targets.h"
 #include "platform/windows/dock/dock_wechat.h"
 #include "platform/windows/lume_window_ids.h"
+#include "platform/windows/notification_area.h"
 #include "platform/windows/organizer/organizer_drop_target.h"
 #include "platform/windows/organizer/organizer_text.h"
 #include "platform/windows/shell_location.h"
@@ -276,30 +277,6 @@ std::vector<std::string> DesktopPaths() {
     return paths;
 }
 
-std::vector<std::string> InstalledAppPaths() {
-    std::vector<std::string> paths;
-    std::set<std::string> names;
-    for (const auto& folder : {KnownFolder(FOLDERID_Programs), KnownFolder(FOLDERID_CommonPrograms)}) {
-        if (folder.empty()) continue;
-        std::error_code error;
-        for (std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, error), end;
-             !error && it != end; it.increment(error)) {
-            const auto& path = it->path();
-            const DWORD attributes = GetFileAttributesW(path.c_str());
-            if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) it.disable_recursion_pending();
-            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM))) {
-                it.disable_recursion_pending();
-                continue;
-            }
-            if ((attributes & FILE_ATTRIBUTE_DIRECTORY) || !EndsWithLnk(path.native())) continue;
-            const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(path.native()));
-            if (normalized && names.insert(SearchKey(OrganizerUtf8(path.filename().native()))).second)
-                paths.push_back(*normalized);
-        }
-    }
-    return paths;
-}
-
 std::string ShortcutTarget(const std::string& path) {
     const auto wide = OrganizerWide(path);
     if (!EndsWithLnk(wide)) return DockProgramTarget(path);
@@ -408,12 +385,10 @@ bool ActivateWeChat(HWND window, bool toggle) {
     // WeChat owns its Qt window state. Queue a single native show operation
     // without running its window procedure or joining its input queue here.
     if (!IsWindow(window)) return false;
+    if (!IsWindowVisible(window)) return notification_area::ActivateWeChat(window);
     if (IsIconic(window)) return ShowWindowAsync(window, SW_RESTORE) != FALSE;
-    if (IsWindowVisible(window)) {
-        if (GetForegroundWindow() == window) return !toggle || ShowWindowAsync(window, SW_MINIMIZE) != FALSE;
-        if (SetForegroundWindow(window)) return true;
-    }
-    return ShowWindowAsync(window, SW_SHOW) != FALSE;
+    if (GetForegroundWindow() == window) return !toggle || ShowWindowAsync(window, SW_MINIMIZE) != FALSE;
+    return SetForegroundWindow(window) != FALSE || ShowWindowAsync(window, SW_SHOW) != FALSE;
 }
 bool IsWeChatWindow(HWND window) {
     DWORD pid = 0;

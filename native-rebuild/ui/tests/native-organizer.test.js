@@ -153,6 +153,7 @@ test('organizer settings explain reference-only removal and confirmed state',()=
   assert.match(html,/data-select-value="frosted-glass"/);
   const details=organizerPage(state,'details');
   assert.match(details,/桌面搜索框.*方向键.*Enter.*Esc/);
+  assert.match(details,/启动台默认显示桌面图标和手动添加的项目/);
   assert.match(details,/右键单击项目.*移出收纳.*保留原文件/);
   assert.doesNotMatch(details,/删除设置/);
   assert.doesNotMatch(html,/未接入/);

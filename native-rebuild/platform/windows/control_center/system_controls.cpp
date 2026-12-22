@@ -11,7 +11,7 @@
 #include <functiondiscoverykeys_devpkey.h>
 #include <physicalmonitorenumerationapi.h>
 #include <highlevelmonitorconfigurationapi.h>
-#include <uiautomation.h>
+#include "platform/windows/notification_area.h"
 #include <wbemidl.h>
 #include <iphlpapi.h>
 #include <winrt/base.h>
@@ -337,102 +337,6 @@ void ReadBrightness() {
     }
 }
 
-// --- notification area -----------------------------------------------------
-HWND Win10Chevron() {
-    const HWND notify = FindWindowExW(FindWindowW(L"Shell_TrayWnd", nullptr), nullptr, L"TrayNotifyWnd", nullptr);
-    const HWND button = notify ? FindWindowExW(notify, nullptr, L"Button", nullptr) : nullptr;
-    // IsWindowVisible also tests the parent, which Lume may have hidden.
-    return button && (GetWindowLongPtrW(button,GWL_STYLE)&WS_VISIBLE) ? button : nullptr;
-}
-// Windows 11: the chevron is the leftmost SystemTray.NormalButton and, unlike
-// app icons, has no Image child. Language independent.
-com_ptr<IUIAutomationInvokePattern> Win11Chevron(HWND tray) {
-    // Explorer creates the overflow lazily. Its absence before the first click
-    // says nothing about whether the chevron exists.
-    com_ptr<IUIAutomation> automation;
-    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(automation.put()))) &&
-        FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(automation.put())))) return nullptr;
-    if (const auto limits=automation.try_as<IUIAutomation2>()) {
-        limits->put_ConnectionTimeout(500);
-        limits->put_TransactionTimeout(700);
-    }
-    // Hidden taskbars expose no descendants through their root UIA provider.
-    // Explorer's XAML child still exposes the chevron without revealing the bar.
-    const HWND bridge=FindWindowExW(tray,nullptr,L"Windows.UI.Composition.DesktopWindowContentBridge",nullptr);
-    VARIANT name;
-    VariantInit(&name);
-    name.vt = VT_BSTR;name.bstrVal = SysAllocString(L"SystemTray.NormalButton");
-    com_ptr<IUIAutomationCondition> byClass, image;
-    automation->CreatePropertyCondition(UIA_ClassNamePropertyId, name, byClass.put());
-    VariantClear(&name);
-    VARIANT type;
-    VariantInit(&type);
-    type.vt = VT_I4;type.lVal = UIA_ImageControlTypeId;
-    automation->CreatePropertyCondition(UIA_ControlTypePropertyId, type, image.put());
-    com_ptr<IUIAutomationCacheRequest> cache;
-    if(!byClass||!image||FAILED(automation->CreateCacheRequest(cache.put()))||!cache||FAILED(cache->AddProperty(UIA_BoundingRectanglePropertyId)))return nullptr;
-    const auto started=GetTickCount64();
-    for(HWND host : {bridge,tray}) {
-        if(!host)continue;
-        if(GetTickCount64()-started>=700)break;
-        com_ptr<IUIAutomationElement> root;
-        com_ptr<IUIAutomationElementArray> buttons;
-        int count=0;
-        if(FAILED(automation->ElementFromHandle(host,root.put()))||!root||GetTickCount64()-started>=700||
-           FAILED(root->FindAllBuildCache(TreeScope_Descendants,byClass.get(),cache.get(),buttons.put()))||!buttons||
-           FAILED(buttons->get_Length(&count)))continue;
-        std::vector<std::pair<LONG,com_ptr<IUIAutomationElement>>> candidates;
-        for(int i=0;i<count;++i){
-            com_ptr<IUIAutomationElement> button;
-            RECT bounds{};
-            if(SUCCEEDED(buttons->GetElement(i,button.put()))&&button&&SUCCEEDED(button->get_CachedBoundingRectangle(&bounds))&&!IsRectEmpty(&bounds))
-                candidates.emplace_back(bounds.left,std::move(button));
-        }
-        std::stable_sort(candidates.begin(),candidates.end(),[](const auto& a,const auto& b){return a.first<b.first;});
-        for(const auto& [left,button]:candidates){
-            if(GetTickCount64()-started>=700)break;
-            com_ptr<IUIAutomationElement> child;
-            if(FAILED(button->FindFirst(TreeScope_Descendants,image.get(),child.put()))||child)continue;
-            com_ptr<IUIAutomationInvokePattern> invoke;
-            if(SUCCEEDED(button->GetCurrentPatternAs(UIA_InvokePatternId,IID_PPV_ARGS(invoke.put())))&&invoke)return invoke;
-        }
-    }
-    return nullptr;
-}
-bool VisibleTrayWindow(HWND window) {
-    if (!window || !IsWindowVisible(window) || IsIconic(window)) return false;
-    DWORD cloaked=0;
-    if (SUCCEEDED(DwmGetWindowAttribute(window,DWMWA_CLOAKED,&cloaked,sizeof(cloaked))) && cloaked) return false;
-    if (GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_LAYERED) {
-        COLORREF key=0;BYTE alpha=255;DWORD flags=0;
-        if (GetLayeredWindowAttributes(window,&key,&alpha,&flags) && (flags&LWA_ALPHA) && !alpha) return false;
-    }
-    RECT bounds{},intersection{};MONITORINFO monitor{sizeof(monitor)};
-    return GetWindowRect(window,&bounds) && GetMonitorInfoW(MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST),&monitor) &&
-        IntersectRect(&intersection,&bounds,&monitor.rcMonitor) &&
-        intersection.right-intersection.left>8 && intersection.bottom-intersection.top>8;
-}
-HWND VisibleOverflow() {
-    for (const auto* name : {L"TopLevelWindowForOverflowXamlIsland",L"NotifyIconOverflowWindow"}) {
-        const auto window=FindWindowW(name,nullptr);if(VisibleTrayWindow(window))return window;
-    }
-    return nullptr;
-}
-bool SetOverflowVisibility(HWND tray, bool show) {
-    const auto alreadySet = [show] { return (VisibleOverflow() != nullptr) == show; };
-    if (const HWND chevron = Win10Chevron())
-        return alreadySet() || SendMessageTimeoutW(chevron, BM_CLICK, 0, 0, SMTO_ABORTIFHUNG, 500, nullptr) != 0;
-    const HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    if (FAILED(apartment) && apartment != RPC_E_CHANGED_MODE) return false;
-    bool invoked;
-    {
-        const auto invoke = Win11Chevron(tray);
-        // The overflow can dismiss itself while UI Automation finds the chevron.
-        invoked = alreadySet() || (invoke && SUCCEEDED(invoke->Invoke()));
-    }
-    if (SUCCEEDED(apartment)) CoUninitialize();
-    return invoked;
-}
 }  // namespace
 
 State Read(const std::wstring& display, bool readBrightness) {
@@ -551,6 +455,7 @@ bool ToggleTrayOverflow(POINT anchor, TrayPlacement placement) {
     const auto finish=[started](bool ok,const char* stage){diag::Log("control-center-tray",std::string(stage)+(ok?" success":" failed")+" elapsed-ms="+std::to_string(GetTickCount64()-started));return ok;};
     const HWND tray=FindWindowW(L"Shell_TrayWnd",nullptr);
     if(!tray)return finish(false,"taskbar-missing");
+    using namespace notification_area;
     const bool show = VisibleOverflow() == nullptr;
     if (!SetOverflowVisibility(tray, show)) return finish(false, "overflow-button-unavailable");
     const auto deadline = GetTickCount64() + 1200;

@@ -98,7 +98,7 @@ constexpr int SummonHotkeyId = 0x7b6;
 // LumeWidgetMenu command codes for the Dock menus.
 enum Command : UINT {
     Close = 1, CloseWindow = 24, NoMaterial = 7, Liquid = 8, Frosted = 9, Settings = 11,
-    Pin = 20, Unpin = 21, Reveal = 22, RemoveAdded = 23, AddFiles = 30, AddFolders = 31,
+    Pin = 20, Unpin = 21, Reveal = 22, RemoveAdded = 23, AddFiles = 30, AddFolders = 31, AddApps = 32,
     NewCollectionCommand = 40, RenameCollectionCommand = 40, DeleteCollectionCommand = 41,
     RemoveFromCollectionCommand = 42
 };
@@ -147,15 +147,29 @@ void RevealPath(const std::string& path) {
     SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
     ILFree(item);
 }
-std::vector<std::string> Choose(HWND owner, bool folders) {
+std::vector<std::string> Choose(HWND owner, UINT command) {
     std::vector<std::string> paths;
     IFileOpenDialog* dialog = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return paths;
     FILEOPENDIALOGOPTIONS options = 0;
+    const bool folders = command == AddFolders;
     dialog->GetOptions(&options);
     options |= FOS_FORCEFILESYSTEM | FOS_ALLOWMULTISELECT | FOS_PATHMUSTEXIST | (folders ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST);
     dialog->SetOptions(options);
-    dialog->SetTitle(folders ? L"添加文件夹到启动台" : L"添加文件到启动台");
+    if (command == AddApps) {
+        dialog->SetTitle(L"添加应用到启动台");
+        dialog->SetOptions(options | FOS_NODEREFERENCELINKS);
+        const COMDLG_FILTERSPEC applications[] = {{L"应用程序和快捷方式", L"*.exe;*.lnk;*.url"}};
+        dialog->SetFileTypes(ARRAYSIZE(applications), applications);
+        for (const auto* location : {&FOLDERID_Programs, &FOLDERID_CommonPrograms}) {
+            Microsoft::WRL::ComPtr<IShellItem> folder;
+            if (FAILED(SHGetKnownFolderItem(*location, KF_FLAG_DEFAULT, nullptr, IID_PPV_ARGS(&folder)))) continue;
+            dialog->AddPlace(folder.Get(), FDAP_TOP);
+            if (location == &FOLDERID_CommonPrograms) dialog->SetFolder(folder.Get());
+        }
+    } else {
+        dialog->SetTitle(folders ? L"添加文件夹到启动台" : L"添加文件到启动台");
+    }
     IShellItemArray* results = nullptr;
     if (SUCCEEDED(dialog->Show(owner)) && SUCCEEDED(dialog->GetResults(&results))) {
         DWORD count = 0;
@@ -255,7 +269,6 @@ struct DockSession::Impl {
     unsigned restoreAttempts = 0, motionAttempts = 0;
     std::future<bool> motionStart;
     std::vector<std::string> launchpadDesktop;
-    std::vector<std::string> launchpadApps;
     std::vector<dock::Collection> organizerCollections;
     HWND helper = nullptr;
     HWINEVENTHOOK hook = nullptr, minimizeHook = nullptr;
@@ -432,14 +445,10 @@ struct DockSession::Impl {
             return {};
         }
         launchpadDesktop = dock_sources::DesktopPaths();
-        const auto filenameKey = [this](std::string_view path) { return searchKey(path.substr(path.find_last_of("\\/") + 1)); };
-        std::set<std::string> desktopNames;
-        for (const auto& path : launchpadDesktop) desktopNames.insert(filenameKey(path));
-        for (const auto& path : launchpadApps)
-            if (desktopNames.insert(filenameKey(path)).second) launchpadDesktop.push_back(path);
         auto collections = prefs.collections;
         collections.insert(collections.end(), organizerCollections.begin(), organizerCollections.end());
-        return dock::LaunchpadItems(launchpadDesktop, prefs.added, prefs.order, pathKey, searchKey, collections, prefs.removed);
+        return dock::LaunchpadItems(launchpadDesktop, prefs.added, prefs.order, pathKey, searchKey,
+                                    collections, prefs.removed);
     }
     std::vector<dock::Entry> SearchLaunchpad(const std::vector<dock::Entry>& entries, const std::string& query) const {
         auto result = dock::Filter(entries, query, searchKey);
@@ -740,7 +749,10 @@ struct DockSession::Impl {
         if (!dpi) dpi = 96;
         // Large enough for a fully magnified icon, so hovering never enlarges a small bitmap.
         iconPixels = std::min(256u, static_cast<unsigned>(std::ceil(DockWindow::IconSize * DockWindow::MaxScale * dpi / 96 * prefs.iconScale / 100)));
-        iconPixels=std::max(iconPixels,std::min(256u,static_cast<unsigned>(std::ceil(52.f*dpi/96*prefs.launchpadIconScale/100))));
+        const auto launchpadWindow = launchpad.Handle();
+        const unsigned launchpadDpi = launchpadWindow ? GetDpiForWindow(launchpadWindow) : dpi;
+        iconPixels = std::max(iconPixels, std::min(256u, static_cast<unsigned>(std::ceil(
+            LaunchpadWindow::FullscreenIconSize * std::max(96u, launchpadDpi) / 96 * prefs.launchpadIconScale / 100))));
         // Keep the Dock's own icons first when the launchpad pushes the unique
         // path count past the cache bound. The cache validates before mutating,
         // so a rejected update still retains the previous visible icons.
@@ -1005,7 +1017,6 @@ struct DockSession::Impl {
         if (keepIcons) icons.Suspend();
         else icons.Stop();
         launchpadDesktop.clear();
-        launchpadApps.clear();
         iconNotificationPending=std::make_shared<std::atomic_bool>(false);
         if (helper) { DestroyWindow(helper); helper = nullptr; }
         if (current == this) current = nullptr;
@@ -1283,7 +1294,6 @@ struct DockSession::Impl {
     bool ShowLaunchpad(RECT anchor) {
         collectionPopup.Hide();
         controlCenter.Close();
-        launchpadApps = dock_sources::InstalledAppPaths();
         if (launchpad.SetAppearance(prefs.launchpadScale, prefs.launchpadIconScale) &&
             launchpad.Show(anchor, prefs.frosted, prefs.edge, prefs.transparent, prefs.acrylic)) return true;
         error = "launchpad"; Changed(false);
@@ -1969,12 +1979,10 @@ struct DockSession::Impl {
         if (dock::Arrange(next, std::move(order), pathKey) == dock::Change::Changed) Update(next);
     }
     void AddMenu(POINT point) {
-        UINT command = Menu([&] { return LumeWidgetMenu::ShowLaunchpadAdd(launchpad.Handle(), point); });
+        const UINT command = Menu([&] { return LumeWidgetMenu::ShowLaunchpadAdd(launchpad.Handle(), point); });
         if (command == NewCollectionCommand) { CreateNewCollection(); return; }
-        if (command != AddFiles) return;
-        command = Menu([&] { return LumeWidgetMenu::ShowLaunchpadAddKind(launchpad.Handle(), point); });
-        if (command != AddFiles && command != AddFolders) return;
-        const auto paths = Choose(launchpad.Handle(), command == AddFolders);
+        if (command != AddFiles && command != AddFolders && command != AddApps) return;
+        const auto paths = Choose(launchpad.Handle(), command);
         if (paths.empty()) return;
         auto next = prefs;
         const auto change = dock::Add(next, paths, pathKey);

@@ -12,8 +12,6 @@ bool IsWindowsSettings(const std::string& path);
 // Files and folders on the user and public desktops, excluding hidden and
 // system entries such as desktop.ini. Paths are normalized UTF-8.
 std::vector<std::string> DesktopPaths();
-// Visible shortcuts in the user and shared Start menu Programs folders.
-std::vector<std::string> InstalledAppPaths();
 // The program a shortcut represents, or the path itself for other entries.
 std::string ShortcutTarget(const std::string& path);
 // Programs with a taskbar-style window or a recognized chat main window,

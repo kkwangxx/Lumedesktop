@@ -57,6 +57,11 @@ test('production pages fill square corners and keep native slider fill at every 
         const entry={theme,route,corners:corners.map(([x,y])=>alpha(x,y)),edgeAlpha};samples.push(entry);
         await writeFile(path.join(output,`${theme}-${route}.png`),buffer);
         if(route==='home') {
+          const home = page.locator('.desktop-home');
+          assert.equal(await home.evaluate(element => getComputedStyle(element).scrollbarWidth),'none');
+          const previewIcons = page.locator('.desktop-preview-dock .desktop-preview-icon');
+          assert.equal(await previewIcons.count(),8);
+          assert.match(await previewIcons.first().evaluate(element => getComputedStyle(element).backgroundImage),/home-app-icons\.png/);
           await page.locator('[data-home-preview="launchpad"]').click();
           assert.equal(await page.locator('.desktop-showcase').getAttribute('data-home-mode'),'launchpad');
           await page.locator('[data-home-settings]').click();

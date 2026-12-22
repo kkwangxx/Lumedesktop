@@ -136,8 +136,12 @@ void ChatAppsScenario() {
           (GetWindowLongPtrW(qqMain, GWL_EXSTYLE) & WS_EX_TOOLWINDOW), "fixture uses the observed native window styles");
     Check(dock_sources::ProgramWindowsFor(weixinPath).size() == 2,
           "same-title WeChat helper windows are excluded while ordinary search is listed");
-    Check(dock_sources::ActivateProgram(weixinPath, true) && WaitFor([&] { return IsWindowVisible(weixinMain); }),
-          "WeChat click shows the same hidden conversation window even with a search window visible");
+    Check(FindWindowW(L"Shell_TrayWnd", nullptr) == nullptr, "isolated fixture has no Explorer notification area");
+    Check(dock_sources::ActivateProgram(weixinPath, true) &&
+          !WaitFor([&] { return IsWindowVisible(weixinMain); }, 200),
+          "a tray-hidden WeChat HWND is left alone if no native notification area can reopen it");
+    ShowWindowAsync(weixinMain, SW_SHOWNOACTIVATE);
+    Check(WaitFor([&] { return IsWindowVisible(weixinMain); }), "show the conversation before testing native minimize and restore");
     ShowWindowAsync(weixinMain, SW_SHOWMINNOACTIVE);
     Check(WaitFor([&] { return IsIconic(weixinMain); }), "minimize the WeChat conversation fixture");
     Check(dock_sources::ActivateProgram(weixinPath, true) && WaitFor([&] {

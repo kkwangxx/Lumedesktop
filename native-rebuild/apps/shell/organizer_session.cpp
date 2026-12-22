@@ -1645,6 +1645,51 @@ struct OrganizerSession::Impl {
         }
     }
     ~Impl(){Shutdown();}
+    std::optional<LRESULT> SearchEntryInput(HWND hwnd,UINT message,WPARAM key,LPARAM coordinates){
+        if(message==WM_KEYDOWN&&(key==VK_RETURN||key==VK_SPACE)){
+            openLaunchpad(hwnd);
+            return 0;
+        }
+        if(message==WM_CAPTURECHANGED){
+            searchPress.reset();
+            return {};
+        }
+        if(message!=WM_LBUTTONDOWN&&message!=WM_LBUTTONDBLCLK&&message!=WM_MOUSEMOVE&&message!=WM_LBUTTONUP)
+            return {};
+        const POINT at{GET_X_LPARAM(coordinates),GET_Y_LPARAM(coordinates)};
+        if(message==WM_LBUTTONDOWN||message==WM_LBUTTONDBLCLK){
+            searchPress=at;
+            SetCapture(hwnd);
+            return 0;
+        }
+        if(!searchPress)return {};
+        const bool captured=GetCapture()==hwnd;
+        const auto dpi=GetDpiForWindow(hwnd);
+        const auto crossedThreshold=std::abs(at.x-searchPress->x)>GetSystemMetricsForDpi(SM_CXDRAG,dpi)||
+                                    std::abs(at.y-searchPress->y)>GetSystemMetricsForDpi(SM_CYDRAG,dpi);
+        if(message==WM_MOUSEMOVE){
+            if(!crossedThreshold)return {};
+            searchPress.reset();
+            const bool move=captured&&!searchEntry->PreferredBounds().locked;
+            if(captured)ReleaseCapture();
+            POINT screen=at;
+            // The normal widget move loop handles snapping, monitor transitions
+            // and the final Bounds action.
+            if(move&&ClientToScreen(hwnd,&screen))
+                SendMessageW(hwnd,WM_NCLBUTTONDOWN,HTCAPTION,MAKELPARAM(screen.x,screen.y));
+            return 0;
+        }
+        const auto start=*searchPress;
+        searchPress.reset();
+        if(!captured)return 0;
+        ReleaseCapture();
+        RECT field{};
+        GetClientRect(hwnd,&field);
+        const int margin=MulDiv(12,static_cast<int>(dpi),96);
+        InflateRect(&field,-margin,-margin);
+        if(!crossedThreshold&&PtInRect(&field,start)&&PtInRect(&field,at))openLaunchpad(hwnd);
+        return 0;
+    }
     WidgetWindowPorts SearchEntryPorts(){
         WidgetWindowPorts ports;
         ports.glassScope=lume::platform::windows::glass_scope::Organizer;
@@ -1661,37 +1706,25 @@ struct OrganizerSession::Impl {
         ports.materialChanged=[this]{if(!applying)Publish(false);};
         ports.interactiveAt=[](float,float){return true;};
         ports.event=[this](HWND hwnd,UINT message,WPARAM w,LPARAM l)->std::optional<LRESULT>{
-            if(message==WM_KEYDOWN&&(w==VK_RETURN||w==VK_SPACE)){
-                openLaunchpad(hwnd);return 0;
-            }
-            if(message!=WM_LBUTTONDOWN&&message!=WM_LBUTTONUP&&message!=WM_CAPTURECHANGED)return {};
-            if(message==WM_CAPTURECHANGED){searchPressed=false;return {};}
-            const int margin=MulDiv(12,static_cast<int>(GetDpiForWindow(hwnd)),96);
-            RECT field{};GetClientRect(hwnd,&field);InflateRect(&field,-margin,-margin);
-            const POINT at{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
-            const bool inside=PtInRect(&field,at);
-            if(message==WM_LBUTTONDOWN&&inside){
-                searchPressed=true;SetCapture(hwnd);return 0;
-            }
-            if(message==WM_LBUTTONUP&&searchPressed){
-                searchPressed=false;if(GetCapture()==hwnd)ReleaseCapture();
-                if(inside)openLaunchpad(hwnd);
-                return 0;
-            }
-            return {};
+            return SearchEntryInput(hwnd,message,w,l);
         };
         return ports;
     }
-    bool UpdateSearchEntry(const organizer::Collection& root){
-        if(!searchEntry)searchEntry=std::make_unique<NativeWidgetWindow>(
-            instance,L"Lume 启动台搜索",SearchLimits,SearchEntryPorts());
+    static widget::Preferences SearchEntryPreferences(const organizer::Collection& root){
         auto bounds=widget::Defaults(SearchLimits);
         bounds.enabled=true;bounds.locked=root.locked;bounds.frosted=root.frosted;
         bounds.acrylic=root.acrylic;bounds.transparent=root.transparent;
         if(root.bounds){
             bounds.placed=true;bounds.x=root.bounds->x;bounds.y=root.bounds->y;
+            const auto monitor=MonitorFromPoint({bounds.x,bounds.y},MONITOR_DEFAULTTONEAREST);
+            bounds.width=lume::window::FitLength(bounds.width,widget_placement::MonitorFitScale(monitor),SearchLimits.minWidth);
         }
-        return searchEntry->Configure(bounds)&&searchEntry->Start();
+        return bounds;
+    }
+    bool UpdateSearchEntry(const organizer::Collection& root){
+        if(!searchEntry)searchEntry=std::make_unique<NativeWidgetWindow>(
+            instance,L"Lume 启动台搜索",SearchLimits,SearchEntryPorts());
+        return searchEntry->Configure(SearchEntryPreferences(root))&&searchEntry->Start();
     }
     void SearchEntryAction(WidgetAction action,const widget::Preferences& bounds){
         using ui::PageCommand;
@@ -1724,6 +1757,10 @@ struct OrganizerSession::Impl {
             else {
                 auto stored=root->bounds.value_or(organizer::Bounds{0,0,DefaultWidth,DefaultHeight});
                 stored.x=bounds.x;stored.y=bounds.y;root->bounds=stored;
+                if(const auto fitted=searchEntry->PlacementFor(SearchEntryPreferences(*root))){
+                    root->bounds->x=fitted->left;
+                    root->bounds->y=fitted->top;
+                }
             }
         });
         Publish(!ok);
@@ -2281,7 +2318,7 @@ struct OrganizerSession::Impl {
     DesktopOrganizerSource desktopSource;
     std::function<void(HWND)> openLaunchpad;
     std::unique_ptr<NativeWidgetWindow> searchEntry;
-    bool searchPressed=false;
+    std::optional<POINT> searchPress;
 };
 OrganizerSession::OrganizerSession(HINSTANCE instance,std::string path,Notify notify,std::function<void()> settings,
     settings::IFileStore* files,OpenTarget open,DragTargets drag,bool automaticDesktop,std::vector<std::wstring> desktopRoots,ShellContextMenu shellContextMenu):

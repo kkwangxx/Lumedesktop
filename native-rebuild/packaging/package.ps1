@@ -7,7 +7,8 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $output = Join-Path $repo 'build-artifacts\packages'
 $stage = Join-Path $repo "build-artifacts\stage-$([guid]::NewGuid().ToString('N'))"
-$installer = Join-Path $output 'Lume-1.1.7-windows-x64-setup.exe'
+$installerName = 'Lume-1.1.8-windows-x64-setup.exe'
+$installer = Join-Path $output $installerName
 New-Item -ItemType Directory -Path $stage,$output -Force | Out-Null
 foreach ($file in 'Lume.exe','LumeGlass.dll','LumeGlass.NOTICE','LumeIconHost.exe',
         'LumeMinimizeHost64.exe','LumeMinimizeHook64.dll','WebView2Loader.dll',
@@ -56,4 +57,4 @@ Assert-NoBuildPaths (Get-ChildItem -LiteralPath $stage -Recurse -File) $stage
 & $Compiler /Qp "/DStage=$stage" "/O$output" "$PSScriptRoot\LumeSetup.iss"
 if ($LASTEXITCODE) { throw 'Installer compilation failed' }
 Assert-NoBuildPaths (Get-Item -LiteralPath $installer) $output
-Write-Output 'build-artifacts/packages/Lume-1.1.7-windows-x64-setup.exe'
+Write-Output "build-artifacts/packages/$installerName"

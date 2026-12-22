@@ -1343,7 +1343,9 @@ UINT LumeWidgetMenu::ShowDockItem(HWND owner, POINT position, bool pinned, bool 
 UINT LumeWidgetMenu::ShowLaunchpadAdd(HWND owner, POINT position)
 {
     std::vector<MenuItem> items {
+        { L"添加应用或快捷方式…", 32, MenuKind::Root, MenuIcon::Create },
         { L"添加文件…", 30, MenuKind::Root, MenuIcon::Create },
+        { L"添加文件夹…", 31, MenuKind::Root, MenuIcon::Create },
         { L"新建收纳", 40, MenuKind::Root, MenuIcon::Create }
     };
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items);
@@ -1360,15 +1362,6 @@ UINT LumeWidgetMenu::ShowLaunchpadCollection(HWND owner, POINT position, bool do
     }
     if (dockActions) items.insert(items.begin(), {pinned ? L"从 Dock 移除" : L"添加到 Dock", pinned ? 45u : 44u,
         MenuKind::Root, MenuIcon::Pin});
-    return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items);
-}
-
-UINT LumeWidgetMenu::ShowLaunchpadAddKind(HWND owner, POINT position)
-{
-    std::vector<MenuItem> items {
-        { L"文件…", 30, MenuKind::Root, MenuIcon::Create },
-        { L"文件夹…", 31, MenuKind::Root, MenuIcon::Create }
-    };
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items);
 }
 

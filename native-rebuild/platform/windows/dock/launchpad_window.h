@@ -104,6 +104,7 @@ public:
     // Testing: skip to the end of running animations.
     void Settle();
     static constexpr int MaximizedRows = 5;
+    static constexpr float FullscreenIconSize = 88;
     // The maximize button is hidden for now (2026-11-06): no button, and a
     // saved maximized preference is ignored. Flip to true to bring it back.
     static constexpr bool MaximizeAvailable = false;

@@ -270,7 +270,7 @@ export function dockPage(state,tab='dock') {
     summonModeRows(state.dock,disabled)+summonShortcutRow(state),t('Dock 栏唤出','Summon Dock'))+
     settingsReset('dock-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About the Dock')}</h3>`+
-    `<p>${t('启动台显示桌面上的图标（桌面本身不变），可以搜索，也可以用“添加”加入文件和文件夹。将运行区图标拖过分隔线，松开即可固定到应用区的对应位置。也可以右键固定或移除图标。','The launchpad shows your desktop icons (the desktop itself is unchanged); search them or use Add for files and folders. Drag a running app across the divider and drop it where you want to pin it. You can also right-click to pin or unpin.')}</p></div>`;
+    `<p>${t('启动台显示桌面图标和手动添加的项目，点击加号可添加应用或文件。将运行区图标拖过分隔线，松开即可固定到 Dock。也可以右键固定或移除图标。','Launchpad shows desktop icons and manually added items. Use the plus button to add apps or files. Drag a running app across the divider to pin it to the Dock, or right-click an icon to pin or unpin it.')}</p></div>`;
   return settingsFrame({title,description,tab,body,status:dockStatus(state),error:state.dockStatus==='error',
     scope:'dock',backLabel:t('返回首页','Back to home'),
     pageTitle:title,navigationPages:[['dock',t('Dock','Dock')],['settings',t('设置','Settings')],['details',t('详情','Details')]]});

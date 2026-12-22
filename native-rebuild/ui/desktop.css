@@ -3,7 +3,6 @@
   overflow-y: auto;
   overflow-x: hidden;
   scroll-snap-type: y proximity;
-  scrollbar-gutter: stable;
   color: var(--ui-text, #f4f4f7);
 }
 .desktop-hero {
@@ -69,7 +68,18 @@
   box-shadow: 0 20px 62px #03061055, inset 0 1px 1px #d7e8ff66;
   color: #f4f7ff;
 }
-.desktop-preview :is(img, b, span) { display: block; }
+.desktop-preview :is(b, span) { display: block; }
+.desktop-preview-icon {
+  aspect-ratio: 1;
+  flex: none;
+  width: 100%;
+  background: url("./assets/home-app-icons.png") var(--icon-x, 0%) var(--icon-y, 0%) / 400% 200% no-repeat;
+}
+.desktop-preview-icon--browser, .desktop-preview-icon--chat { --icon-x: 33.3333%; }
+.desktop-preview-icon--editor, .desktop-preview-icon--calendar { --icon-x: 66.6667%; }
+.desktop-preview-icon--files, .desktop-preview-icon--photos { --icon-x: 100%; }
+.desktop-preview-icon--music, .desktop-preview-icon--chat,
+.desktop-preview-icon--calendar, .desktop-preview-icon--photos { --icon-y: 100%; }
 .desktop-preview :is(.desktop-preview-clock, .desktop-preview-dock, .desktop-preview-search,
   .desktop-preview-grid, .desktop-preview-widgets) {
   position: absolute;
@@ -116,24 +126,23 @@
 .desktop-preview-dock {
   inset: auto auto 6% 50%;
   display: flex;
-  gap: 1.1cqw;
-  padding: .55cqw 1.1cqw;
+  gap: .2cqw;
+  padding: .25cqw .65cqw;
   border: 1px solid #e5edff90;
   border-radius: 1.65cqw;
   background: #8296c447;
   box-shadow: 0 .6cqw 2cqw #070d1c82;
   transform: translateX(-50%);
 }
-.desktop-preview-dock img { width: 5.5cqw; height: 5.5cqw; }
+.desktop-preview-dock .desktop-preview-icon { width: 6.3cqw; }
 .desktop-preview-grid {
   inset: 33% auto auto 50%;
   display: grid;
-  grid-template-columns: repeat(4, 6cqw);
-  gap: 2.4cqw 4cqw;
+  grid-template-columns: repeat(4, 8cqw);
+  gap: 1.25cqw 3.7cqw;
   transform: translate(-50%, 1.6cqw) scale(.96);
   opacity: 0;
 }
-.desktop-preview-grid img { width: 100%; }
 .desktop-preview-widgets {
   inset: 15% 7% auto auto;
   display: grid;
@@ -152,7 +161,7 @@
 }
 .desktop-preview-widgets b { font-size: 4.8cqw; line-height: 1; }
 .desktop-preview-widgets div + div { display: flex; align-items: center; gap: 1cqw; }
-.desktop-preview-widgets img { width: 4.2cqw; }
+.desktop-preview-widgets .desktop-preview-icon { width: 4.8cqw; }
 [data-home-mode="launchpad"] .desktop-preview-grid { opacity: 1; transform: translateX(-50%); }
 [data-home-mode="launchpad"] .desktop-preview-clock,
 [data-home-mode="launchpad"] .desktop-preview-dock,

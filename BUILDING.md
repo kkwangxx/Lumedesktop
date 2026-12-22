@@ -4,7 +4,7 @@
 
 工作流位于 [windows.yml](.github/workflows/windows.yml)。推送到 `main` 或在 Actions 页面手动运行 `Windows x64` 即可构建。首次使用 fork 时，如 Actions 页面提示启用工作流，按页面指引开启。
 
-构建会编译 x64 程序和 Dock 的 x86 动画辅助程序，运行 CTest 和管理界面测试。该次运行的 Artifacts 提供可直接运行的 `Lume-1.1.7-windows-x64-setup.exe`。
+构建会编译 x64 程序和 Dock 的 x86 动画辅助程序，运行 CTest 和管理界面测试。该次运行的 Artifacts 提供可直接运行的 `Lume-1.1.8-windows-x64-setup.exe`。
 
 ## 本地构建
 

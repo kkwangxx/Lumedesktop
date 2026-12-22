@@ -37,7 +37,6 @@ public:
     // Launchpad add button: a single "add files" entry plus "new collection",
     // followed by a small file/folder choice for the add entry.
     static UINT ShowLaunchpadAdd(HWND owner, POINT position);
-    static UINT ShowLaunchpadAddKind(HWND owner, POINT position);
     // Launchpad collection tile: 40 rename, 41 delete (contents return to the grid).
     static UINT ShowLaunchpadCollection(HWND owner, POINT position, bool dockActions = false, bool pinned = false,
                                         bool canDelete = true);

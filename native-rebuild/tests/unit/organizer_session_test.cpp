@@ -92,6 +92,83 @@ void Click(HWND hwnd,platform::windows::WidgetRect rect){
     const auto point=Point(hwnd,rect);
     SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(hwnd,WM_LBUTTONUP,0,point);
 }
+void SearchEntryDragRegression(){
+    Files files;
+    const std::string path="search-entry-drag.json";
+    organizer::Store store(files);
+    auto preferences=organizer::Defaults();
+    auto* root=organizer::Find(preferences,organizer::DefaultCollectionId);
+    MONITORINFO monitor{sizeof(monitor)};
+    Expect(GetMonitorInfoW(MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY),&monitor)!=FALSE,"get search test work area");
+    root->enabled=true;
+    root->transparent=true;
+    root->bounds=organizer::Bounds{monitor.rcWork.left+40,monitor.rcWork.top+40,560,410};
+    Expect(store.Save(path,preferences),"seed the desktop search card's legacy organizer position");
+
+    struct MoveProbe {
+        WNDPROC previous=nullptr;
+        unsigned moves=0;
+        POINT destination{};
+        static LRESULT CALLBACK Procedure(HWND hwnd,UINT message,WPARAM w,LPARAM l){
+            auto& probe=*reinterpret_cast<MoveProbe*>(GetPropW(hwnd,L"LumeSearchMoveProbe"));
+            if(message==WM_NCLBUTTONDOWN&&w==HTCAPTION){
+                ++probe.moves;
+                // Exercise the real widget's finished-move callback without moving the mouse.
+                SendMessageW(hwnd,WM_ENTERSIZEMOVE,0,0);
+                Expect(SetWindowPos(hwnd,nullptr,probe.destination.x,probe.destination.y,0,0,
+                    SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)!=FALSE,"move the search fixture");
+                SendMessageW(hwnd,WM_EXITSIZEMOVE,0,0);
+                return 0;
+            }
+            return CallWindowProcW(probe.previous,hwnd,message,w,l);
+        }
+    };
+    unsigned opens=0;
+    const POINT destination{monitor.rcWork.left+120,monitor.rcWork.top+100};
+    const auto exercise=[&](bool locked){
+        shell::OrganizerSession session(GetModuleHandleW(nullptr),path,{},[]{},&files);
+        session.SetLaunchpadOpener([&](HWND entry){
+            Expect(entry==session.Handle(),"search opens the launcher with its own window");
+            ++opens;
+        });
+        Expect(session.Restore()&&session.Handle(),"restore the desktop search card");
+        const auto hwnd=session.Handle();
+        RECT before{};
+        Expect(GetWindowRect(hwnd,&before)!=FALSE,"get the desktop search card bounds");
+        if(locked)Expect(before.left==destination.x&&before.top==destination.y,"search card restores the position after restart");
+
+        MoveProbe probe{};
+        probe.destination=destination;
+        Expect(SetPropW(hwnd,L"LumeSearchMoveProbe",&probe)!=FALSE,"register search fixture's move probe");
+        probe.previous=reinterpret_cast<WNDPROC>(SetWindowLongPtrW(hwnd,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(MoveProbe::Procedure)));
+        Expect(probe.previous!=nullptr,"observe requests to enter the normal widget move loop");
+        const auto start=Point(hwnd,{90,36,0,0});
+        const auto justMoved=MAKELPARAM(GET_X_LPARAM(start)+1,GET_Y_LPARAM(start));
+        const auto dragged=MAKELPARAM(GET_X_LPARAM(start)+GetSystemMetricsForDpi(SM_CXDRAG,GetDpiForWindow(hwnd))+12,GET_Y_LPARAM(start));
+        const auto clickCount=opens;
+        const auto commits=files.commits;
+        SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,start);
+        SendMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,justMoved);
+        SendMessageW(hwnd,WM_LBUTTONUP,0,justMoved);
+        Expect(probe.moves==0&&opens==clickCount+1&&files.commits==commits,"small motion opens search without writing position");
+        SendMessageW(hwnd,WM_LBUTTONDOWN,MK_LBUTTON,start);
+        SendMessageW(hwnd,WM_MOUSEMOVE,MK_LBUTTON,dragged);
+        SendMessageW(hwnd,WM_LBUTTONUP,0,dragged);
+        Expect(probe.moves==(locked?0u:1u)&&opens==clickCount+1,"only an unlocked drag moves the card and never opens search");
+        Expect(files.commits==commits+(locked?0u:1u),"only a completed unlocked move persists geometry");
+        const auto& saved=session.Snapshot().collections.front().bounds;
+        Expect(saved&&saved->x==destination.x&&saved->y==destination.y&&saved->width==560&&saved->height==410,
+            "card position saves without overwriting the legacy organizer size");
+        SetWindowLongPtrW(hwnd,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(probe.previous));
+        RemovePropW(hwnd,L"LumeSearchMoveProbe");
+    };
+    exercise(false);
+    auto saved=store.Load(path);
+    Expect(saved.state==organizer::LoadState::Loaded,"load the moved search card location from disk");
+    organizer::Find(saved.value,organizer::DefaultCollectionId)->locked=true;
+    Expect(store.Save(path,saved.value),"persist explicit card lock");
+    exercise(true);
+}
 void ExpectMaterial(const std::wstring& snapshot,const char* material,bool running,const char* why){
     const auto state=nlohmann::json::parse(platform::windows::OrganizerUtf8(snapshot));
     if(state.at("materialStatus")!=material||state.at("running")!=running){
@@ -1109,6 +1186,7 @@ int main(int argc,char** argv){
     if(argc==2&&std::string(argv[1])=="--batch-drop"){const auto result=BatchDrop();CoUninitialize();return result;}
     if(argc==2&&std::string(argv[1])=="--large-collection"){const auto result=LargeCollection();CoUninitialize();return result;}
     Expect(argc==1,"Usage: lume-organizer-session-test [--cross-organizer-drop|--shell-context-menu|--material-unavailable|--material-feedback|--editor-material|--grouped-close|--batch-drop|--large-collection|--selection-dismiss|--delete-confirmation]");
+    SearchEntryDragRegression();
     Expect(OrganizerPathKey(u8"C:\\ÉCOLE.TXT")==OrganizerPathKey(u8"c:\\école.txt"),"Unicode path identity");
     Expect(OrganizerSearchKey(u8"ＡＢＣ　报告")=="abc "+std::string(u8"报告"),"NFKC search matching");
     {

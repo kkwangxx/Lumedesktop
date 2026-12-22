@@ -305,15 +305,16 @@ struct DesktopApplication::State {
                 value.managerWindow=[this]{return window.Handle();};
                 value.organizerCollections=[this]{
                     std::vector<lume::dock::Collection> result;
-                    for(const auto& collection:organizer.Snapshot().collections){
-                        const bool custom=collection.desktopRole==organizer::DesktopRole::None&&
-                            collection.id!=organizer::DefaultCollectionId;
-                        if(collection.items.empty()&&(!custom||!collection.enabled))continue;
-                        auto& group=result.emplace_back();
-                        group.id=collection.id;
-                        group.title=collection.title;
+                    const auto& organizerState=organizer.Snapshot();
+                    for(const auto& collection:organizerState.collections){
+                        const bool automatic=collection.desktopRole!=organizer::DesktopRole::None||
+                            collection.id==organizerState.newEntries.collection;
+                        lume::dock::Collection group{collection.id,collection.title,{}};
                         group.paths.reserve(collection.items.size());
-                        for(const auto& item:collection.items)group.paths.push_back(item.path);
+                        for(const auto& item:collection.items)
+                            if(!automatic||!item.desktop)group.paths.push_back(item.path);
+                        if(!group.paths.empty()||(!automatic&&collection.enabled&&collection.id!=organizer::DefaultCollectionId))
+                            result.push_back(std::move(group));
                     }
                     return result;
                 };

@@ -43,6 +43,7 @@ constexpr float SpreadXOmega = 17, SpreadXZeta = .97f, SpreadYOmega = SpreadXOme
                 FadeOmega = 17.32f, FadeZeta = .98f, DropletX = .5f, DropletY = .72f, CloseSpread = .92f,
                 MaxSpread = 1.06f;  // headroom for the fixed-size animation canvas
 constexpr float IconSize = 52, LabelSize = 12, LabelHeight = 18, DragThreshold = 6, EdgeBand = 32;
+constexpr std::uint32_t LaunchpadWallpaperScope = 0xffff;
 constexpr ULONGLONG EdgeDwellMs = 550;
 // Open: the panel unfolds from its centre while rising and fading in; close
 // reverses it. Text, icons and panels share the same retained-frame scale.
@@ -189,7 +190,7 @@ LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bo
         layout.page = {width / 2 - 50, maximized ? gridTop + gridHeight + 8.f : height - 82.f, 100, 28};
         layout.previous = {layout.page.x - 46, layout.page.y - 1, 30, 30};
         layout.next = {layout.page.x + 116, layout.page.y - 1, 30, 30};
-        const float icon=(maximized ? 72.f : IconSize)*static_cast<float>(std::clamp(iconScale,50,120))/100;
+        const float icon=(maximized ? FullscreenIconSize : IconSize)*static_cast<float>(std::clamp(iconScale,50,120))/100;
         layout.columns=std::clamp(static_cast<int>(layout.grid.width/(icon+32)),1,3);
         layout.rows=std::clamp(static_cast<int>(layout.grid.height/(icon+38)),1,3);
         return layout;
@@ -197,29 +198,28 @@ LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bo
     layout.panel = {0, 0, width, height};
     layout.columns = dock::Columns;
     layout.rows = dock::Rows;
-    // The maximize button sits alone at the top right; the search field and
-    // add button stay centred and keep clear of it.
-    const float addSize = 38, maxSize = 34;
+    const float addSize = maximized ? 44.f : 38.f, maxSize = 34;
     const float reserve = MaximizeAvailable ? 2 * (maxSize + 24) : 0.f;
-    const float searchWidth = std::max(160.f, std::min(maximized ? 520.f : 640.f, width - 96 - addSize - 12 - reserve));
-    const float left = (width - searchWidth - 12 - addSize) / 2;
-    const float top = maximized ? 28.f : 0.f;
-    layout.back = {left, 23 + top, 38, 38};
-    layout.search = {left, 24 + top, searchWidth, 36};
-    layout.add = {left + searchWidth + 12, 23 + top, addSize, addSize};
-    layout.maximize = MaximizeAvailable ? WidgetRect{width - maxSize - 22, 25 + top, maxSize, maxSize} : WidgetRect{-1000, -1000, 0, 0};
+    const float searchWidth = std::max(160.f, std::min(maximized ? 430.f : 640.f, width - 96 - addSize - 12 - reserve));
+    const float left = maximized ? (width - searchWidth) / 2 : (width - searchWidth - 12 - addSize) / 2;
+    const float top = maximized ? std::clamp(height * .065f, 26.f, 76.f) : 24.f;
+    layout.back = {left, top - 1, 38, 38};
+    layout.search = {left, top, searchWidth, maximized ? addSize : 36.f};
+    layout.add = {left + searchWidth + 12, maximized ? top : top - 1, addSize, addSize};
+    layout.maximize = MaximizeAvailable ? WidgetRect{width - maxSize - 22, top + 1, maxSize, maxSize} : WidgetRect{-1000, -1000, 0, 0};
     if (maximized) {
         const float scale = static_cast<float>(panelScale) / 100;
-        const float gridWidth = std::min(width * .90f, 1092.f * scale);
-        const float gridHeight = std::min(std::max(60.f, height - 176.f), 650.f * scale);
-        layout.grid = {(width - gridWidth) / 2, 96.f + std::max(0.f, (height - 176.f - gridHeight) / 2),
-                       gridWidth, gridHeight};
-        layout.page = {width / 2 - 50, height - 56, 100, 30};
-        layout.previous = {width / 2 - 96, height - 56, 30, 30};
-        layout.next = {width / 2 + 66, height - 56, 30, 30};
-        const float icon=72.f*static_cast<float>(std::clamp(iconScale,50,120))/100;
-        layout.columns=std::clamp(static_cast<int>(layout.grid.width/(icon+32)),1,dock::Columns);
-        layout.rows=std::clamp(static_cast<int>(layout.grid.height/(icon+64)),1,MaximizedRows);
+        const float gridWidth = std::min(width * .88f, 1290.f * scale);
+        const float gridTop = top + addSize + 34.f;
+        const float bottom = std::clamp(height * .075f, 48.f, 96.f);
+        const float availableHeight = std::max(64.f, height - gridTop - bottom);
+        const float gridHeight = std::min(availableHeight, 820.f * scale);
+        layout.grid = {(width - gridWidth) / 2, gridTop + (availableHeight - gridHeight) / 2, gridWidth, gridHeight};
+        layout.page = {width / 2 - 50, height - bottom + 10, 100, 30};
+        layout.previous = {width / 2 - 96, layout.page.y, 30, 30};
+        layout.next = {width / 2 + 66, layout.page.y, 30, 30};
+        layout.columns = std::clamp(static_cast<int>(gridWidth / 112.f), 1, dock::Columns);
+        layout.rows = std::clamp(static_cast<int>(gridHeight / 105.f), 1, MaximizedRows);
         return layout;
     }
     layout.grid = {36, 80, width - 72, std::max(60.f, height - 80 - 56)};
@@ -645,7 +645,12 @@ struct LaunchpadWindow::Impl {
     FrameClock clock;
     Impl(HINSTANCE i, LaunchpadPorts p, Presentation presentation)
         : compact(presentation == Presentation::CollectionPopup), fullscreen(presentation == Presentation::Fullscreen),
-          instance(i), ports(std::move(p)) {}
+          instance(i), ports(std::move(p)) {
+        if (fullscreen) {
+            const AcrylicSettings backdrop{0x111625, 12, 100, 0};
+            SetAcrylicSettings(LaunchpadWallpaperScope, &backdrop);
+        }
+    }
     ~Impl() { Stop(); }
     Layout CurrentLayout() const {
         return compact ? PopupLayoutFor(width, height) : LayoutFor(width, height, collectionView, iconScale, Full(), panelScale);
@@ -660,7 +665,7 @@ struct LaunchpadWindow::Impl {
                (!collectionView || !compact);
     }
     float IconSide(WidgetRect cell) const {
-        const float desired = (fullscreen ? 72.f : IconSize) * static_cast<float>(compact ? 100 : iconScale) / 100;
+        const float desired = (fullscreen ? FullscreenIconSize : IconSize) * static_cast<float>(compact ? 100 : iconScale) / 100;
         return std::max(1.f, std::min({desired, cell.width - 20, cell.height - LabelHeight - 14}));
     }
     WidgetRect CollectionPanel() const {
@@ -1451,12 +1456,18 @@ struct LaunchpadWindow::Impl {
         const float s = CollectionScale(), alpha = CollectionAlpha();
         const auto R = [this](const WidgetRect& r) { return MapCollectionRect(r); };
         const auto layout = CurrentLayout();
-        if(acrylic){
+        if (fullscreen) {
+            // Paint the wallpaper over an opaque base so application and
+            // manager windows never show through while the wallpaper loads.
+            const WidgetRect cover{0, 0, width, height};
+            const POINT origin{final.left, final.top};
+            canvas->Rounded(cover, 0, 0x202537, 1.f);
+            PaintAcrylic(*canvas, window, LaunchpadWallpaperScope, cover, 0, &origin, 0, dpi, 448);
+            canvas->Rounded(cover, 0, 0x0a1020, .43f);
+        } else if (acrylic) {
             const POINT origin{final.left,final.top};
             PaintAcrylic(*canvas,window,glass_scope::Dock,{0,0,width,height},Radius(),&origin);
         }
-        if (fullscreen)
-            canvas->Rounded({0, 0, width, height}, 0, 0x152030, transparent ? .94f : .63f);
         if (collectionView && fullscreen) {
             const auto& grid = layout.grid;
             canvas->Rounded({grid.x - 18.f, grid.y - 48.f, grid.width + 36.f, grid.height + 96.f},
@@ -1486,13 +1497,18 @@ struct LaunchpadWindow::Impl {
             // Search field and add button sit on frosted glass panels (as the calendar's
             // round buttons do); only their glyphs are drawn here.
             const float gx = field.x + 22 * s, gy = field.y + field.height / 2 - 1 * s;
-            if (fullscreen) canvas->Rounded(field, field.height / 2, 0xffffff, .13f);
+            if (fullscreen) {
+                canvas->Rounded(field, field.height / 2, 0xffffff, .26f);
+                canvas->Rounded({field.x + 1, field.y + 1, field.width - 2, field.height - 2},
+                                field.height / 2 - 1, 0x172236, .62f);
+            }
             canvas->AnnularSector(gx, gy, 5.2f * s, 6.6f * s, 0, 360, 0xffffff, .8f * alpha);
             canvas->Line(gx + 4.6f * s, gy + 4.6f * s, gx + 8.6f * s, gy + 8.6f * s, 0xffffff, .8f * alpha, 1.5f * s);
             if (!collectionView) {
                 const auto add = R(layout.add);
                 const float cx = add.x + add.width / 2, cy = add.y + add.height / 2, arm = 7.5f * s;
-                if (hoverKind == HitKind::Add) canvas->Rounded(add, add.width / 2, 0xffffff, .10f);
+                if (fullscreen || hoverKind == HitKind::Add)
+                    canvas->Rounded(add, add.width / 2, 0xffffff, hoverKind == HitKind::Add ? .25f : .15f);
                 canvas->Line(cx - arm, cy, cx + arm, cy, 0xffffff, .92f, 1.7f * s);
                 canvas->Line(cx, cy - arm, cx, cy + arm, 0xffffff, .92f, 1.7f * s);
                 if (!compact && MaximizeAvailable) {
@@ -1598,8 +1614,15 @@ struct LaunchpadWindow::Impl {
             canvas->Rounded(iconRect, icon * .22f * s, 0xffffff, .14f * alpha);
         }
         if (floating || (renaming && renameTile && entry.collection && entry.collectionId == renameId)) return;
-        const auto label = FitText(*canvas, OrganizerWide(entry.name), (cell.width - 16) * s, LabelSize * s);
-        canvas->Text(label, MapCollectionRect({x + 4, top + icon + 6, cell.width - 8, LabelHeight}), LabelSize * s,
+        const float labelSize = fullscreen ? 14.f : LabelSize;
+        const auto label = FitText(*canvas, OrganizerWide(entry.name), (cell.width - 16) * s, labelSize * s);
+        const auto labelRect = MapCollectionRect({x + 4, top + icon + 6, cell.width - 8, LabelHeight});
+        if (fullscreen) {
+            auto shadow = labelRect;
+            shadow.y += 1.2f;
+            canvas->Text(label, shadow, labelSize * s, 0x000000, .78f * alpha, false, WidgetTextAlign::Center);
+        }
+        canvas->Text(label, labelRect, labelSize * s,
                      0xffffff, .95f * alpha, false, WidgetTextAlign::Center);
     }
     // Renders the full-size content, then composes it.
@@ -1707,7 +1730,7 @@ struct LaunchpadWindow::Impl {
                 !animationCanvas->Finish(animationBitmap) || !animationSurface.Upload(animationBitmap) ||
                 !animationSurface.Compose(window, origin, size, {}, opacity)) return false;
         } else if (!surface.Compose(window, origin, size, {}, opacity)) return false;
-        if (transparent || acrylic) {
+        if (fullscreen || transparent || acrylic) {
             if (material.State() != WidgetMaterialState::Detached) material.Detach();
             lastMaterial = {};
             return true;
@@ -2624,8 +2647,11 @@ struct LaunchpadWindow::Impl {
             if (self->visible) { self->Hide(); self->Finish(); }
             return 0;
         case WM_CLOSE: self->Hide(); return 0;
+        case WM_SETTINGCHANGE:
+            if (self->fullscreen && w == SPI_SETDESKWALLPAPER) InvalidateAcrylicWallpaper();
+            break;
         case LumeAcrylicChangedMessage:
-            if(self->acrylic&&self->visible)self->Paint();
+            if((self->fullscreen||self->acrylic)&&self->visible)self->Paint();
             return 0;
         case WM_NCDESTROY:
             ForgetAcrylicWindow(hwnd);

@@ -50,7 +50,7 @@ LRESULT CALLBACK ApplicationTray::WindowProc(HWND hwnd,UINT message,WPARAM wpara
     }
     if (message == lume::window_ids::TrayOpenMessage) { if (self->handler_) self->handler_(TrayAction::Open); return 0; }
     if (message == kTrayMessage) {
-        if (lparam == WM_LBUTTONDBLCLK) { if(self->handler_) self->handler_(TrayAction::Open); }
+        if (lparam == WM_LBUTTONUP) { if(self->handler_) self->handler_(TrayAction::Open); }
         else if(lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) {
             POINT point{}; GetCursorPos(&point); SetForegroundWindow(hwnd);
             const UINT result=LumeWidgetMenu::ShowItems(hwnd,point,

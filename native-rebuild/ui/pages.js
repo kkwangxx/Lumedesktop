@@ -23,7 +23,8 @@ export function home(state, mode = "dock") {
     ["launchpad", "启动台", "Launchpad"],
     ["widgets", "桌面卡片", "Widgets"],
   ];
-  const art = (name) => `<img src="assets/icons/lume-rounded-v1/${name}-default-72.png" alt="" draggable="false">`;
+  const previewIcons = ["launcher", "browser", "editor", "files", "music", "chat", "calendar", "photos"];
+  const art = (name) => `<span class="desktop-preview-icon desktop-preview-icon--${name}"></span>`;
   return `<div class="ExperienceRoot desktop-home">
     <section class="desktop-hero" aria-labelledby="desktop-heading">
       <div class="desktop-hero-copy">
@@ -36,9 +37,9 @@ export function home(state, mode = "dock") {
         <div class="desktop-preview" aria-hidden="true">
           <div class="desktop-preview-clock"><b>09:41</b><span>${t("星期三", "Wednesday")}</span></div>
           <div class="desktop-preview-search"><i></i>${t("搜索应用", "Search apps")}</div>
-          <div class="desktop-preview-dock">${["launchpad", "home", "tools", "music", "settings"].map(art).join("")}</div>
-          <div class="desktop-preview-grid">${["home", "clock", "todo", "tools", "music", "settings", "dock", "control-center"].map(art).join("")}</div>
-          <div class="desktop-preview-widgets"><div><b>19°</b><span>${t("晴间多云", "Partly cloudy")}</span></div><div>${art("todo")}<span>${t("今日待办", "Today’s tasks")}</span></div></div>
+          <div class="desktop-preview-dock">${previewIcons.map(art).join("")}</div>
+          <div class="desktop-preview-grid">${previewIcons.map(art).join("")}</div>
+          <div class="desktop-preview-widgets"><div><b>19°</b><span>${t("晴间多云", "Partly cloudy")}</span></div><div>${art("calendar")}<span>${t("今日日程", "Today’s agenda")}</span></div></div>
         </div>
         <div class="desktop-preview-controls" role="group" aria-label="${t("桌面预览", "Desktop preview")}">
           ${modes.map(([id, zh, en]) => `<button type="button" data-home-preview="${id}" aria-pressed="${id === mode}">${t(zh, en)}</button>`).join("")}
