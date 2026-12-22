@@ -20,6 +20,10 @@ public:
     bool SetMonth(int year, int month) noexcept;
     bool StepMonth(int offset) noexcept;
     bool SelectDate(Date date) noexcept;
+    // A manual date click selects the date and toggles its transient accent.
+    bool ToggleDateHighlight(Date date) noexcept;
+    bool ClearDateHighlight() noexcept;
+    bool IsDateHighlighted(Date date) const noexcept { return dateHighlighted_ && date == selected_; }
     // Only +/-1 and +/-7 are supported; returns true only when selection moves.
     bool MoveSelection(int offset) noexcept;
     // Return true only on a valid change. Unchanged input does not refresh.
@@ -34,6 +38,7 @@ private:
     Date browseAnchor_;
     Date selected_;
     Theme theme_;
+    bool dateHighlighted_ = false;
     std::array<DayCell, 42> grid_{};
 };
 }  // namespace lume::calendar

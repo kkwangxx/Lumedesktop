@@ -254,6 +254,37 @@ void TestModelBrowsingAndSelection() {
         "invalid initialization falls back safely");
 }
 
+void TestTransientDateHighlight() {
+    const Date today{2026, 9, 25};
+    const Date first{2026, 9, 12};
+    const Date second{2026, 9, 18};
+    for (const auto theme : {Theme::Spacious, Theme::Split, Theme::Todo, Theme::Island}) {
+        CalendarModel model(today, theme);
+        Expect(model.Selected() == today && !model.IsDateHighlighted(today),
+            "the default active date has no manual highlight");
+        Expect(model.ToggleDateHighlight(first) && model.Selected() == first && model.IsDateHighlighted(first),
+            "a date click selects and highlights the day");
+        Expect(model.ToggleDateHighlight(first) && model.Selected() == first && !model.IsDateHighlighted(first),
+            "clicking the same day again clears only its highlight");
+        Expect(model.ToggleDateHighlight(first) && model.ToggleDateHighlight(second) &&
+            !model.IsDateHighlighted(first) && model.IsDateHighlighted(second),
+            "highlight moves to the new day on selection");
+        Expect(!model.ToggleDateHighlight({2026, 9, 31}) && model.IsDateHighlighted(second),
+            "an invalid date leaves the current highlight undisturbed");
+        Expect(model.ClearDateHighlight() && !model.ClearDateHighlight() &&
+            model.Selected() == second && !model.IsDateHighlighted(second),
+            "dismissing the highlight leaves agenda and time-grid selection intact");
+        const auto todayIndex = static_cast<std::size_t>(DaysSinceUnixEpoch(today) -
+            DaysSinceUnixEpoch(model.Grid().front().date));
+        Expect(model.ToggleDateHighlight(today) && model.ClearDateHighlight() &&
+            model.Grid()[todayIndex].today,
+            "today stays marked in the grid after clearing its manual highlight");
+        Expect(model.ToggleDateHighlight(second) && model.SetMonth(2026, 9) &&
+            model.Selected() == second && !model.IsDateHighlighted(second),
+            "refresh clears the transient highlight while retaining the in-month date");
+    }
+}
+
 void TestThemeRefreshAndTodayUpdates() {
     CalendarModel model({2026, 9, 25});
     Expect(model.SelectDate({2026, 8, 31}) && !model.SetTheme(Theme::Spacious) &&
@@ -341,6 +372,7 @@ int main() {
     TestMonthGrids();
     TestOriginalFourHundredYearGolden();
     TestModelBrowsingAndSelection();
+    TestTransientDateHighlight();
     TestThemeRefreshAndTodayUpdates();
     TestKeyboardGridClamping();
     std::cout << "Calendar dates, years 1/9999 with unselectable 0/10000 padding, "

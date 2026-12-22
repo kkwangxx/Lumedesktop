@@ -219,8 +219,9 @@ void DrawIslandCalendar(Canvas& c,CalendarLayout& l,const calendar::CalendarMode
         if(!cell.currentMonth||covered(r))continue;
         const float diameter=l.numberDiameter,cx=r.x+r.width/2,cy=r.y+r.height/2;
         const CalendarRect circle{cx-diameter/2,cy-diameter/2,diameter,diameter};
+        const bool highlighted=model.IsDateHighlighted(cell.date);
         if(cell.today)c.Ellipse(circle,Color(accent));
-        else if(cell.date==day||view.hover==i+3)c.Ellipse(circle,Color(foreground,cell.date==day?.16f:.08f));
+        else if(highlighted||view.hover==i+3)c.Ellipse(circle,Color(foreground,highlighted?.16f:.08f));
         const bool weekend=i%7>=5,past=cell.date<today;
         c.Text(std::to_wstring(cell.date.day),r,l.dayFont,cell.today?D2D1::ColorF(1,1,1,1):Color(foreground,past?.68f:weekend?.82f:.96f),
             cell.today?DWRITE_FONT_WEIGHT_BOLD:DWRITE_FONT_WEIGHT_MEDIUM);
@@ -248,7 +249,7 @@ void DrawAgenda(Canvas& c,const CalendarLayout& layout,const calendar::CalendarM
     auto a=CalculateAgendaLayout(layout,width);const auto text=Color(prefs.TextColor());const bool compact=width<=600;
     if(!view.todoStatus.empty())a.list.height=std::max(0.0f,a.list.height-a.status.height);
     c.Line(a.area.x,a.area.y,a.area.x,a.area.Bottom(),D2D1::ColorF(1,1,1,.2f));
-    // The selected day is already highlighted in the month grid; the pane lists only its schedule.
+    // The pane lists the active day's schedule.
     const auto d=model.Selected();
     std::vector<std::size_t> daily=view.todos?view.todos->ForDay(d):std::vector<std::size_t>{};
     if(view.todos)std::stable_sort(daily.begin(),daily.end(),[&](auto x,auto y){const auto& p=view.todos->Snapshot().tasks[x];const auto& q=view.todos->Snapshot().tasks[y];
@@ -332,7 +333,7 @@ void DrawBoardMonth(Canvas& c,const CalendarLayout& l,const calendar::CalendarMo
         if(i%7)c.Line(r.x,r.y,r.x,r.Bottom(),grid);
         if(!cell.currentMonth)continue;  // Other months' days stay blank.
         const float alpha=1.0f;
-        if(cell.date==model.Selected())c.Rounded({r.x+1,r.y+1,r.width-2,r.height-2},4,accent,1.5f);
+        if(model.IsDateHighlighted(cell.date))c.Rounded({r.x+1,r.y+1,r.width-2,r.height-2},4,accent,1.5f);
         // Day number and lunar day; festivals in blue.
         const auto lunar=calendar::LookupLunar(cell.date);
         const auto number=std::to_wstring(cell.date.day);
@@ -593,7 +594,7 @@ void DrawBoard(Canvas& c,const CalendarLayout& l,const calendar::CalendarModel& 
         const float d=std::max(0.0f,std::min({r.width,r.height-6,l.numberDiameter}));
         const CalendarRect circle{r.x+(r.width-d)/2,r.y+(r.height-d)/2-2,d,d};
         if(cell.today)c.Rounded(circle,d/2,accent);
-        else if(cell.date==selected)c.Rounded(circle,d/2,accent,1.6f);
+        else if(model.IsDateHighlighted(cell.date))c.Rounded(circle,d/2,accent,1.6f);
         const int weekday=calendar::Weekday(cell.date);
         c.Text(std::to_wstring(cell.date.day),circle,l.dayFont,cell.today?D2D1::ColorF(1,1,1,1):Color(prefs.TextColor(),weekday==0||weekday==6?.72f:1),DWRITE_FONT_WEIGHT_SEMI_BOLD);
         if(!tasksOn(cell.date).empty())c.Rounded({r.x+r.width/2-2,std::min(circle.Bottom()+2,r.Bottom()-4),4,4},2,accent);
@@ -851,7 +852,7 @@ bool CalendarRenderer::Render(const calendar::Preferences& prefs,const calendar:
         else if(split)hi={cx-hi.width/2,top+l.numberDiameter/2-hi.width/2,hi.width,hi.width};
         const float corner=hasTodos?8.0f:split?hi.width/2:hi.width*.16f;
         if(day.today) { c.Rounded(hi,corner,highlight); auto inset=hi; inset.x+=.5f; inset.y+=.5f; inset.width-=1; inset.height-=1; c.Rounded(inset,corner-.5f,D2D1::ColorF(1,1,1,.22f),1); }
-        else if(day.selectable&&day.date==model.Selected()) { hi.x+=1;hi.y+=1;hi.width-=2;hi.height-=2;c.Rounded(hi,corner-1,highlight,2); }
+        else if(day.selectable&&model.IsDateHighlighted(day.date)) { hi.x+=1;hi.y+=1;hi.width-=2;hi.height-=2;c.Rounded(hi,corner-1,highlight,2); }
         c.Clip(r);
         if(hasTodos){
             const float size=std::clamp(std::min(5+w*.0395f,(l.days.height/6-15)/1.3f),14.0f,24.0f);

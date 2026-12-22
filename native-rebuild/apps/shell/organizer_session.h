@@ -28,6 +28,12 @@ public:
         settings::IFileStore* files=nullptr,OpenTarget open={},DragTargets drag={},bool automaticDesktop=false,
         std::vector<std::wstring> desktopRoots={},ShellContextMenu shellContextMenu={});
     ~OrganizerSession();
+    // Installs the desktop search entry in place of the old grid windows.
+    void SetLaunchpadOpener(std::function<void(HWND)>);
+    bool RenameCollection(std::string_view id, std::string_view title);
+    bool DeleteCollection(std::string_view id);
+    bool RemoveCollectionPath(std::string_view id, std::string_view path);
+    bool ArrangeCollection(std::string_view id, const std::vector<std::string>& paths);
     bool Restore();
     void SetMaterialSelectionHandler(MaterialSelectionHandler);
     // Every organizer window has its own glass settings and corner radius.

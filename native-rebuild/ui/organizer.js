@@ -3,7 +3,6 @@ import {glassSettingsSection} from './glass-settings.js';
 import {escapeHTML,toggle} from './dom.js';
 import {t} from './localization.js';
 import {organizerDisplayedEnabled} from './state.js';
-import {settingsRange,syncSettingsRange} from './settings-range.js';
 const materials=()=>[['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')],['acrylic',t('亚克力材质','Acrylic')],['none',t('无材质','No material')]];
 export function organizerStatus(state){
   if(state.organizerStatus==='saving')return typeof state.organizerPending==='boolean'
@@ -31,7 +30,7 @@ export function organizerNotice(state,{previousStatus,hasInlineStatus=false}={})
   return null;
 }
 export function organizerPage(state,tab='settings'){
-  const description=t('在桌面集中收纳快捷方式、文件与文件夹。','Organize shortcuts, files and folders on your desktop.');
+  const description=t('点击桌面搜索框，打开与 Dock 共用的全屏启动台。','Click the desktop search box to open the same full-screen Launchpad as the Dock.');
   const disabled=state.organizerStatus==='saving',p=state.organizer;
   const body=tab==='settings'?
     settingsGroup(`<div class="setting-row organizer-title-row">
@@ -44,19 +43,15 @@ export function organizerPage(state,tab='settings'){
     settingsGroup(`<div class="setting-row"><label for="organizer-material">${t('材质设置','Material')}</label>${settingsSelect('organizer-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`,t('材质','Material'))+
     glassSettingsSection('organizer')+
     settingsGroup(
-    `<div class="setting-row">${settingsRange('organizer-icon-scale',t('图标大小','Icon size'),p.iconScale??70,50,120,'%',disabled,'organizer','iconScale')}</div>`+
-    `<div class="setting-row">${settingsRange('organizer-icon-spacing',t('图标间距','Icon spacing'),p.iconSpacing??8,0,24,' px',disabled,'organizer','iconSpacing')}</div>`+
-    `<div class="setting-row"><label>${t('图标名称','Icon names')}</label>${toggle(p.showNames??true,t('图标名称','Icon names'),'organizer-show-names',disabled)}</div>`,t('图标','Icons'))+
-    settingsGroup(
     `<div class="setting-row"><label>${t('自动收纳新图标','Collect new icons')}</label>${toggle(p.collectNew??true,t('自动收纳新图标','Collect new icons'),'organizer-collect-new',disabled)}</div>`,t('自动收纳','Automatic collection'))+
     settingsReset('organizer-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3>
-      <p>${t('默认有「桌面」「文件」和「新增」三个标签，图标大小为 70%。个人桌面和公共桌面上的应用及其快捷方式会自动同步到「桌面」，其他项目会同步到「文件」。开启「自动收纳新图标」后，桌面上新出现的项目会自动收集到「新增」；关闭后不再自动收集到「新增」。','The organizer starts with Desktop, Files and New tabs and 70% icon size. Apps and app shortcuts from your personal and public desktops sync to Desktop. Other items sync to Files. When Collect new icons is enabled, new desktop items are collected in New. When it is disabled, new items are no longer collected there.')}</p>
-      <p>${t('可将文件或文件夹拖入收纳，拖动图标排序，双击打开。右键收纳空白处，选择「显示方式」可切换折叠或展开，也可选择列表或图标布局。两项选择分别保存。','Drag files or folders into the organizer, drag icons to reorder them, and double-click to open. Right-click an empty area and choose Display to collapse or expand the organizer or switch between list and icon layouts. Each choice is saved separately.')}</p>
-      <p>${t('右键图标打开 Windows 文件菜单。选中图标后按 Delete 键可将它移出收纳，保留原文件。','Right-click an icon to open the Windows file menu. Select an icon and press Delete to remove it from the organizer while keeping the original file.')}</p>
-      <p>${t('整理好之后桌面上新出现的文件、文件夹和快捷方式，会放进一个名为「新增」的收纳。把图标移到别的收纳或移除后，不会再次出现。','Files, folders and shortcuts that appear on the desktop after it was organized go into a collection named 新增. An icon you move to another collection or remove does not come back.')}</p>
+      <p>${t('点击桌面搜索框后直接输入名称。使用方向键选择结果，按 Enter 打开，按 Esc 关闭。','Click the desktop search box and type a name. Use the arrow keys to select a result, Enter to open it, and Esc to close.')}</p>
+      <p>${t('启动台会显示桌面、开始菜单和原有收纳中的项目。打开收纳后可继续管理里面的文件和文件夹。','Launchpad shows items from the desktop, Start menu and existing collections. Open a collection to manage its files and folders.')}</p>
+      <p>${t('在收纳内右键单击项目，可以将它移出收纳，保留原文件。','Right-click an item in a collection to remove it while keeping the original file.')}</p>
+      <p>${t('开启「自动收纳新图标」后，桌面上新出现的项目会自动收集到「新增」；关闭后不再自动收集到「新增」。','When Collect new icons is enabled, new desktop items are collected in New. When it is disabled, new items are no longer collected there.')}</p>
     </div>`;
-  return settingsFrame({title:t('图标收纳','Icon organizer'),description,tab,body,status:organizerStatus(state),error:state.organizerStatus==='error',scope:'organizer'});
+  return settingsFrame({title:t('桌面搜索','Desktop search'),description,tab,body,status:organizerStatus(state),error:state.organizerStatus==='error',scope:'organizer'});
 }
 const titleEdits=new WeakMap();
 const canEditTitle=state=>!['loading','saving','unavailable'].includes(state.organizerStatus) && !!state.organizer.selectedCollectionId;
@@ -147,12 +142,6 @@ export function syncOrganizerControls(root,state){
       editing.title!==state.organizer.title))closeTitleEditor(input);
     syncSettingsControlBusy(title,!editable);
   }
-  syncSettingsRange(root,'organizer-icon-scale',state.organizer.iconScale??70,50,120,'%',disabled);
-  syncSettingsRange(root,'organizer-icon-spacing',state.organizer.iconSpacing??8,0,24,' px',disabled);
-  root.querySelectorAll('[data-action="organizer-show-names"]').forEach(button=>{
-    const enabled=state.organizer.showNames??true;
-    button.classList.toggle('checked',enabled);button.setAttribute('aria-checked',String(enabled));button.disabled=disabled;
-  });
   root.querySelectorAll('[data-action="organizer-collect-new"]').forEach(button=>{
     const enabled=state.organizer.collectNew??true;
     button.classList.toggle('checked',enabled);button.setAttribute('aria-checked',String(enabled));button.disabled=disabled;

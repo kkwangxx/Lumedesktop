@@ -22,15 +22,12 @@ function nativeFixture({theme}) {
     postMessage(command) {
       if(command==='v1|ready')queueMicrotask(()=>{
         emit(settings);emit(dock);
-        emit({version:1,type:'wallpaper-state',revision:1,status:'idle',error:'',loadStatus:'fresh',
-          playerAvailable:true,catalogStatus:'ready',catalogError:'',likedIds:[],catalog:[],library:[],displays:[],
-          download:{id:'',status:'idle',received:0,total:0,error:''},pauseFullscreen:false});
       });
       if(command?.scope==='app-settings'&&command.action==='snapshot')queueMicrotask(()=>emit(settings));
     }}};
 }
 
-test('production pages preserve transparent corners and native slider fill at every value',{
+test('production pages fill square corners and keep native slider fill at every value',{
   skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:90000,
 },async t=>{
   const output=process.env.LUME_SURFACE_BROWSER_OUTPUT||fileURLToPath(new URL('../../../build-artifacts/ui-surface-range-20261127/',import.meta.url));
@@ -46,26 +43,28 @@ test('production pages preserve transparent corners and native slider fill at ev
       await page.addInitScript(nativeFixture,{theme});await page.goto(harness.origin);
       assert.equal(await page.evaluate(()=>document.documentElement.dataset.uiTheme),'dark-violet');
       await page.evaluate(()=>document.fonts.ready);
-      for(const route of ['home','wallpaperLocal','desktopBeauty','applicationSettings','dock','dynamicIsland']) {
+      for(const route of ['home','applicationSettings','dock']) {
         if(route!=='home')await page.evaluate(route=>surfaceFixture.emit({version:1,type:'navigate',page:route,
           ...(route==='applicationSettings'?{section:'general'}:{})}),route);
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-        // Pixel alpha proves the desktop can show through; CSS radius alone cannot.
         const buffer=await page.screenshot({omitBackground:true});
         const png=PNG.sync.read(buffer);
         const alpha=(x,y)=>png.data[(y*png.width+x)*4+3];
         const corners=[[0,0],[png.width-1,0],[0,png.height-1],[png.width-1,png.height-1]];
-        for(const [x,y] of corners)assert.equal(alpha(x,y),0,`${theme}/${route}: corner must be transparent`);
+        for(const [x,y] of corners)assert.equal(alpha(x,y),255,`${theme}/${route}: square window fills every corner`);
         assert.equal(alpha(40,40),255,`${theme}/${route}: interior stays opaque`);
         const edgeAlpha=[];for(let x=0;x<35;x++)edgeAlpha.push(alpha(x,10));
-        assert.ok(edgeAlpha.some(value=>value>0&&value<255),`${theme}/${route}: antialiased edge retained`);
+        assert.ok(edgeAlpha.every(value=>value===255),`${theme}/${route}: top edge fills all pixels`);
         const entry={theme,route,corners:corners.map(([x,y])=>alpha(x,y)),edgeAlpha};samples.push(entry);
-        if(['applicationSettings','dock','home'].includes(route)) {
-          await writeFile(path.join(output,`${theme}-${route}-alpha.png`),buffer);
-          // A fixed blue backdrop makes the actual transparent corners inspectable.
-          for(let i=0;i<png.data.length;i+=4){const a=png.data[i+3]/255;
-            for(let c=0;c<3;c++)png.data[i+c]=Math.round(png.data[i+c]*a+[68,116,160][c]*(1-a));png.data[i+3]=255;}
-          await writeFile(path.join(output,`${theme}-${route}.png`),PNG.sync.write(png));
+        await writeFile(path.join(output,`${theme}-${route}.png`),buffer);
+        if(route==='home') {
+          await page.locator('[data-home-preview="launchpad"]').click();
+          assert.equal(await page.locator('.desktop-showcase').getAttribute('data-home-mode'),'launchpad');
+          await page.locator('[data-home-settings]').click();
+          await page.waitForFunction(() => document.querySelector('[data-home-configuration]').getBoundingClientRect().top <= 2);
+          assert.equal(await page.locator('#desktop-config-heading').evaluate(element => element === document.activeElement),true);
+          assert.equal(await page.locator('.desktop-home').evaluate(element => getComputedStyle(element).scrollSnapType),'y');
+          assert.equal(await page.locator('.desktop-content .Card').first().evaluate(element => element.offsetHeight),110);
         }
         if(route==='applicationSettings') {
           const range=page.locator('#application-interface-scale');

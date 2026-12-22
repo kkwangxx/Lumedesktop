@@ -46,6 +46,11 @@
 namespace lume::shell {
 using namespace platform::windows;
 namespace {
+constexpr std::string_view OrganizerCollectionPrefix = "organizer-";
+std::optional<std::string_view> OrganizerCollectionId(std::string_view id) {
+    if (id.compare(0, OrganizerCollectionPrefix.size(), OrganizerCollectionPrefix) != 0) return {};
+    return id.substr(OrganizerCollectionPrefix.size());
+}
 struct TrayToggle {
     POINT anchor;
     control_center::TrayPlacement placement;
@@ -250,6 +255,8 @@ struct DockSession::Impl {
     unsigned restoreAttempts = 0, motionAttempts = 0;
     std::future<bool> motionStart;
     std::vector<std::string> launchpadDesktop;
+    std::vector<std::string> launchpadApps;
+    std::vector<dock::Collection> organizerCollections;
     HWND helper = nullptr;
     HWINEVENTHOOK hook = nullptr, minimizeHook = nullptr;
     HHOOK summonMouseHook = nullptr;
@@ -375,17 +382,8 @@ struct DockSession::Impl {
         : instance(i), options(std::move(o)), notify(std::move(n)), openManager(std::move(manager)),
           openSettings(std::move(settings)), managerVisible(std::move(visible)), files(f ? *f : local),
           launchpad(i, LaunchpadPorts{
-              [this] {
-                  if (!collectionId.empty()) {
-                      if (const auto* collection = dock::FindCollection(prefs, collectionId))
-                          return dock::CollectionItems(*collection, pathKey);
-                      return std::vector<dock::Entry>{};
-                  }
-                  launchpadDesktop = dock_sources::DesktopPaths();
-                  return dock::LaunchpadItems(launchpadDesktop, prefs.added, prefs.order, pathKey,
-                                              searchKey, prefs.collections, prefs.removed);
-              },
-              [this](const std::vector<dock::Entry>& all, const std::string& query) { return dock::Filter(all, query, searchKey); },
+              [this] { return LaunchpadEntries(); },
+              [this](const std::vector<dock::Entry>& all, const std::string& query) { return SearchLaunchpad(all, query); },
               [this](const std::string& path) { return icons.Find(OrganizerWide(path)); },
               [this](const dock::Entry& entry) { OpenEntry(entry); },
               [this](const dock::Entry& entry, POINT point) { EntryMenu(entry, point); },
@@ -405,13 +403,8 @@ struct DockSession::Impl {
                   ActiveDock().DragLeave();
                   return accepted;
               },
-              [this] { ActiveDock().DragLeave(); },
-              {},
-              [this](bool maximized) {
-                  auto next = prefs;
-                  next.launchpadMaximized = maximized;
-                  Update(next);
-              }}),
+              [this] { ActiveDock().DragLeave(); }},
+              LaunchpadWindow::Presentation::Fullscreen),
           collectionPopup(i, PopupPorts(), LaunchpadWindow::Presentation::CollectionPopup) {
         std::wstring module(32768, L'\0');
         const auto moduleLength = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
@@ -424,6 +417,46 @@ struct DockSession::Impl {
         screens = ReadScreens();
         Load();
         BindLegacyScreen();
+    }
+    const dock::Collection* LaunchpadCollection(std::string_view id) const {
+        if (!OrganizerCollectionId(id)) return dock::FindCollection(prefs, id);
+        const auto found = std::find_if(organizerCollections.begin(), organizerCollections.end(),
+            [id](const auto& item) { return item.id == id; });
+        return found == organizerCollections.end() ? nullptr : &*found;
+    }
+    std::vector<dock::Entry> LaunchpadEntries() {
+        organizerCollections = options.organizerCollections ? options.organizerCollections() : std::vector<dock::Collection>{};
+        for (auto& collection : organizerCollections) collection.id.insert(0, OrganizerCollectionPrefix);
+        if (!collectionId.empty()) {
+            if (const auto* collection = LaunchpadCollection(collectionId)) return dock::CollectionItems(*collection, pathKey);
+            return {};
+        }
+        launchpadDesktop = dock_sources::DesktopPaths();
+        const auto filenameKey = [this](std::string_view path) { return searchKey(path.substr(path.find_last_of("\\/") + 1)); };
+        std::set<std::string> desktopNames;
+        for (const auto& path : launchpadDesktop) desktopNames.insert(filenameKey(path));
+        for (const auto& path : launchpadApps)
+            if (desktopNames.insert(filenameKey(path)).second) launchpadDesktop.push_back(path);
+        auto collections = prefs.collections;
+        collections.insert(collections.end(), organizerCollections.begin(), organizerCollections.end());
+        return dock::LaunchpadItems(launchpadDesktop, prefs.added, prefs.order, pathKey, searchKey, collections, prefs.removed);
+    }
+    std::vector<dock::Entry> SearchLaunchpad(const std::vector<dock::Entry>& entries, const std::string& query) const {
+        auto result = dock::Filter(entries, query, searchKey);
+        if (!collectionId.empty() || std::none_of(query.begin(), query.end(), [](unsigned char c) { return !std::isspace(c); }))
+            return result;
+        std::set<std::string> seen;
+        for (const auto& entry : result) seen.insert(pathKey(entry.path));
+        const auto addMembers = [&](const std::vector<dock::Collection>& collections) {
+            for (const auto& collection : collections) {
+                for (auto& entry : dock::Filter(dock::CollectionItems(collection, pathKey), query, searchKey)) {
+                    if (seen.insert(pathKey(entry.path)).second) result.push_back(std::move(entry));
+                }
+            }
+        };
+        addMembers(prefs.collections);
+        addMembers(organizerCollections);
+        return result;
     }
     LaunchpadPorts PopupPorts() {
         LaunchpadPorts p;
@@ -674,6 +707,7 @@ struct DockSession::Impl {
     }
     void UpdateIcons() {
         if (!helper) return;
+        if (!prefs.enabled && !launchpad.Visible()) { icons.Suspend(); return; }
         std::vector<std::wstring> paths;
         for (const auto& item : items) {
             if (item.kind == dock::Kind::Collection) {
@@ -684,6 +718,11 @@ struct DockSession::Impl {
             }
         }
         if (!lumePath.empty()) paths.push_back(OrganizerWide(lumePath));
+        for (const auto& entry : launchpad.PageEntries()) {
+            if (entry.collection)
+                for (const auto& path : entry.previewPaths) paths.push_back(OrganizerWide(path));
+            else paths.push_back(OrganizerWide(entry.path));
+        }
         // Keep collection previews warm before the rest of a large launchpad.
         for (const auto& collection : prefs.collections) {
             const auto members = dock::CollectionItems(collection, pathKey);
@@ -926,17 +965,19 @@ struct DockSession::Impl {
         }
         return CallNextHookEx(self ? self->summonMouseHook : nullptr, code, message, data);
     }
-    bool CreateHelper() {
-        if (helper) return true;
-        WNDCLASSEXW wc{};
-        wc.cbSize = sizeof(wc);
-        wc.hInstance = instance;
-        wc.lpfnWndProc = HelperProcedure;
-        wc.lpszClassName = L"LumeDockSession";
-        if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
-        helper = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, this);
-        if (!helper) return false;
-        current = this;
+    bool CreateHelper(bool monitorDock = true) {
+        if (!helper) {
+            WNDCLASSEXW wc{};
+            wc.cbSize = sizeof(wc);
+            wc.hInstance = instance;
+            wc.lpfnWndProc = HelperProcedure;
+            wc.lpszClassName = L"LumeDockSession";
+            if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+            helper = CreateWindowExW(0, wc.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, instance, this);
+            if (!helper) return false;
+            current = this;
+        }
+        if (!monitorDock || ready) return true;
         hook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, nullptr, WindowEvent, 0, 0,
                                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         // Minimized windows join and leave the Dock promptly.
@@ -964,6 +1005,7 @@ struct DockSession::Impl {
         if (keepIcons) icons.Suspend();
         else icons.Stop();
         launchpadDesktop.clear();
+        launchpadApps.clear();
         iconNotificationPending=std::make_shared<std::atomic_bool>(false);
         if (helper) { DestroyWindow(helper); helper = nullptr; }
         if (current == this) current = nullptr;
@@ -1042,6 +1084,10 @@ struct DockSession::Impl {
     bool Runtime(const dock::Preferences& value, bool restoring = false) {
         FinishMotionStart();
         if (!value.enabled) {
+            if (!ready && launchpad.Visible()) {
+                launchpad.SetMaterial(value.frosted, value.transparent, value.acrylic);
+                return launchpad.SetAppearance(value.launchpadScale, value.launchpadIconScale);
+            }
             ready = false;
             launchpad.Stop();
             collectionPopup.Stop();
@@ -1056,14 +1102,13 @@ struct DockSession::Impl {
         }
         ready = true;
         if (!Refresh(true)) return false;
-        if (value.launchpadEnabled) {
+        if (value.launchpadEnabled || launchpad.Visible()) {
             launchpad.SetMaterial(value.frosted, value.transparent, value.acrylic);
             collectionPopup.SetMaterial(value.frosted, value.transparent, value.acrylic);
             if (!launchpad.SetAppearance(value.launchpadScale, value.launchpadIconScale)) {
                 diag::Log("dock", "launchpad appearance failed");
                 return false;
             }
-            launchpad.SetMaximized(value.launchpadMaximized);
         } else {
             launchpad.Stop();
         }
@@ -1232,11 +1277,24 @@ struct DockSession::Impl {
     void Update(dock::Preferences next) { const bool saved = Apply(std::move(next)); Changed(saved); }
     bool ToggleLaunchpad() {
         if (!prefs.launchpadEnabled || !ActiveDock().Visible()) return false;
-        collectionPopup.Hide();
         if (launchpad.Visible()) { launchpad.Hide(); return true; }
-        if (launchpad.Show(ActiveDock().ScreenBounds(), prefs.frosted, prefs.edge, prefs.transparent, prefs.acrylic)) return true;
+        return ShowLaunchpad(ActiveDock().ScreenBounds());
+    }
+    bool ShowLaunchpad(RECT anchor) {
+        collectionPopup.Hide();
+        controlCenter.Close();
+        launchpadApps = dock_sources::InstalledAppPaths();
+        if (launchpad.SetAppearance(prefs.launchpadScale, prefs.launchpadIconScale) &&
+            launchpad.Show(anchor, prefs.frosted, prefs.edge, prefs.transparent, prefs.acrylic)) return true;
         error = "launchpad"; Changed(false);
         return false;
+    }
+    bool OpenLaunchpadSearch(HWND entry) {
+        if (stopped || gameIdle) return false;
+        if (launchpad.Visible()) { launchpad.FocusSearch(); return true; }
+        RECT anchor{};
+        if (!GetWindowRect(entry, &anchor) || !CreateHelper(prefs.enabled)) return false;
+        return ShowLaunchpad(anchor);
     }
     void OpenWindowsStart(bool quickLinks) {
         launchpad.Hide();
@@ -1641,7 +1699,10 @@ struct DockSession::Impl {
     }
     void EntryMenu(const dock::Entry& entry, POINT point) {
         if (entry.collection) {
-            const UINT command = Menu([&] { return LumeWidgetMenu::ShowLaunchpadCollection(launchpad.Handle(), point, true, OnDock(entry.collectionId)); });
+            const auto external = OrganizerCollectionId(entry.collectionId);
+            const bool canDelete = !external || *external != organizer::DefaultCollectionId;
+            const UINT command = Menu([&] { return LumeWidgetMenu::ShowLaunchpadCollection(
+                launchpad.Handle(), point, !external, OnDock(entry.collectionId), canDelete); });
             if (command == 44) { auto next = prefs; if (dock::PinCollection(next, entry.collectionId, pathKey) == dock::Change::Changed) Update(next); }
             else if (command == 45) {
                 auto next = prefs;
@@ -1651,7 +1712,11 @@ struct DockSession::Impl {
             if (command == RenameCollectionCommand) {
                 launchpad.BeginRename(entry.collectionId, entry.name);
             } else if (command == DeleteCollectionCommand) {
-                DeleteCollection(entry.collectionId);
+                if (!external) DeleteCollection(entry.collectionId);
+                else if (options.deleteOrganizerCollection && options.deleteOrganizerCollection(*external)) {
+                    launchpad.Refresh();
+                    UpdateIcons();
+                }
             }
             return;
         }
@@ -1664,9 +1729,18 @@ struct DockSession::Impl {
                 false, false, false, false, true, false, false, !IsManagedShellLocationShortcut(entry.path));
         });
         auto next = prefs;
+        if (command == RemoveFromCollectionCommand) {
+            if (const auto external = OrganizerCollectionId(collectionId)) {
+                if (options.removeOrganizerPath && options.removeOrganizerPath(*external, entry.path)) {
+                    launchpad.Refresh();
+                    UpdateIcons();
+                }
+                return;
+            }
+        }
         const auto change = command == Pin ? dock::Pin(next, entry.path, pathKey)
                           : command == Unpin ? dock::Unpin(next, entry.path, pathKey)
-                          : command == RemoveAdded ? dock::RemoveFromLaunchpad(next, entry.path, dock_sources::DesktopPaths(), pathKey)
+                          : command == RemoveAdded ? dock::RemoveFromLaunchpad(next, entry.path, launchpadDesktop, pathKey)
                           : command == RemoveFromCollectionCommand
                               ? dock::RemoveFromCollection(next, collectionId, entry.path, pathKey)
                           : dock::Change::Unchanged;
@@ -1681,7 +1755,7 @@ struct DockSession::Impl {
             OpenOrganizerTarget(OrganizerWide(entry.path));
             return;
         }
-        if (const auto* collection = dock::FindCollection(prefs, entry.collectionId)) {
+        if (const auto* collection = LaunchpadCollection(entry.collectionId)) {
             collectionId = entry.collectionId;
             launchpad.SetCollection(collectionId, collection->title);
         }
@@ -1730,6 +1804,14 @@ struct DockSession::Impl {
     }
     void RenameCollectionEntry(const std::string& id, const std::string& title) {
         if (id.empty() || title.empty()) return;
+        if (const auto external = OrganizerCollectionId(id)) {
+            if (options.renameOrganizerCollection && options.renameOrganizerCollection(*external, title)) {
+                launchpad.Refresh();
+                if (collectionId == id)
+                    if (const auto* collection = LaunchpadCollection(id)) launchpad.SetCollection(id, collection->title);
+            }
+            return;
+        }
         auto next = prefs;
         if (dock::RenameCollection(next, id, title) != dock::Change::Changed) return;
         if (!Apply(std::move(next))) { Changed(false); return; }
@@ -1741,6 +1823,15 @@ struct DockSession::Impl {
         launchpad.Refresh();
     }
     void ArrangeLaunchpad(std::vector<std::string> order) {
+        if (const auto external = OrganizerCollectionId(collectionId)) {
+            if (options.arrangeOrganizerPaths && options.arrangeOrganizerPaths(*external, order)) launchpad.Refresh();
+            return;
+        }
+        if (collectionId.empty()) {
+            order.erase(std::remove_if(order.begin(), order.end(), [](const auto& path) {
+                return path.compare(0, 11, "collection:") == 0 && OrganizerCollectionId(std::string_view(path).substr(11)).has_value();
+            }), order.end());
+        }
         auto next = prefs;
         const auto change = collectionId.empty()
             ? dock::Arrange(next, std::move(order), pathKey)
@@ -1757,6 +1848,13 @@ struct DockSession::Impl {
     }
     bool RemoveCollectionMember(const dock::Entry& entry) {
         if (collectionId.empty()) return false;
+        if (const auto external = OrganizerCollectionId(collectionId)) {
+            if (!options.removeOrganizerPath || !options.removeOrganizerPath(*external, entry.path)) return false;
+            BackCollection();
+            launchpad.Refresh();
+            UpdateIcons();
+            return true;
+        }
         auto next = prefs;
         if (dock::RemoveFromCollection(next, collectionId, entry.path, pathKey) != dock::Change::Changed) return false;
         if (!Apply(std::move(next))) { Changed(false); return false; }
@@ -1766,6 +1864,12 @@ struct DockSession::Impl {
         return true;
     }
     bool DropIntoCollection(const std::vector<std::string>& paths, const std::string& id) {
+        if (const auto external = OrganizerCollectionId(id)) {
+            if (!options.addOrganizerPaths || !options.addOrganizerPaths(*external, paths)) return false;
+            launchpad.Refresh();
+            UpdateIcons();
+            return true;
+        }
         auto next = prefs;
         const auto isLumePath = [this](const std::string& path) {
             return !lumePath.empty() && pathKey(path) == pathKey(lumePath);
@@ -2038,6 +2142,7 @@ HWND DockSession::Handle() const { return impl_->ActiveDock().Handle(); }
 void DockSession::SetGameIdle(bool idle) { impl_->SetGameIdle(idle); }
 void DockSession::Refresh() { impl_->Refresh(); }
 bool DockSession::ToggleLaunchpad() { return impl_->ToggleLaunchpad(); }
+bool DockSession::OpenLaunchpadSearch(HWND entry) { return impl_->OpenLaunchpadSearch(entry); }
 const dock::Preferences& DockSession::Snapshot() const { return impl_->prefs; }
 void DockSession::Shutdown() { impl_->Shutdown(); }
 }  // namespace lume::shell

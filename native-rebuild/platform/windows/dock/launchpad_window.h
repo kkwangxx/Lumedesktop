@@ -55,7 +55,7 @@ public:
         HitKind kind = HitKind::None;
         int index = -1;
     };
-    enum class Presentation { Launchpad, CollectionPopup };
+    enum class Presentation { Launchpad, CollectionPopup, Fullscreen };
     LaunchpadWindow(HINSTANCE, LaunchpadPorts, Presentation = Presentation::Launchpad);
     ~LaunchpadWindow();
     bool Show(RECT dock, bool frosted, dock::Edge edge = dock::Edge::Bottom, bool transparent = false, bool acrylic = false);
@@ -65,6 +65,7 @@ public:
     // Animated close; Visible() is false immediately.
     void Hide();
     bool Visible() const;
+    void FocusSearch();
     // Re-reads entries, keeping the query and clamping the page.
     void Refresh();
     void SetFrosted(bool);
@@ -106,7 +107,8 @@ public:
     // The maximize button is hidden for now (2026-11-06): no button, and a
     // saved maximized preference is ignored. Flip to true to bring it back.
     static constexpr bool MaximizeAvailable = false;
-    static Layout LayoutFor(float width, float height, bool collection = false,int iconScale = 100, bool maximized = false);
+    static Layout LayoutFor(float width, float height, bool collection = false, int iconScale = 100,
+                            bool maximized = false, int panelScale = 100);
     static Layout PopupLayoutFor(float width, float height);
     static WidgetRect Cell(const Layout&, int index);
     static HitResult Hit(const Layout&, std::size_t itemsOnPage, int page, int pages, float x, float y,

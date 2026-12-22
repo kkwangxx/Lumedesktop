@@ -673,7 +673,17 @@ int main(int argc,char** argv) {
     DeliverInput(hwnd,mouse);
     if(blocker)ShowWindow(blocker,SW_HIDE);
     Check(GetForegroundWindow()==hwnd&&GetFocus()==hwnd,"actual date click activates keyboard focus");
-    const auto clicked=window.Model().Selected();INPUT key[2]{};key[0].type=INPUT_KEYBOARD;key[0].ki.wVk=VK_RIGHT;key[1]=key[0];key[1].ki.dwFlags=KEYEVENTF_KEYUP;
+    const auto clicked=window.Model().Selected();
+    Check(window.Model().IsDateHighlighted(clicked),"date click shows a manual highlight");
+    DeliverInput(hwnd,mouse);
+    Check(window.Model().Selected()==clicked&&!window.Model().IsDateHighlighted(clicked),"second date click clears only the manual highlight");
+    DeliverInput(hwnd,mouse);
+    SendMessageW(hwnd,WM_KEYDOWN,VK_ESCAPE,0);
+    Check(window.Model().Selected()==clicked&&!window.Model().IsDateHighlighted(clicked),"Escape clears the manual highlight and retains the active date");
+    DeliverInput(hwnd,mouse);
+    SendMessageW(hwnd,WM_KILLFOCUS,0,0);
+    Check(window.Model().Selected()==clicked&&!window.Model().IsDateHighlighted(clicked),"focus loss clears the manual highlight and retains the active date");
+    INPUT key[2]{};key[0].type=INPUT_KEYBOARD;key[0].ki.wVk=VK_RIGHT;key[1]=key[0];key[1].ki.dwFlags=KEYEVENTF_KEYUP;
     Check(GetForegroundWindow()==hwnd&&GetFocus()==hwnd,"OS keyboard target remains own isolated calendar");
     DeliverInput(hwnd,key,WM_KEYDOWN,WM_KEYUP);
     Check(window.Model().Selected()==*calendar::AddDays(clicked,1),"actual queued keyboard changes date");SetCursorPos(restoreCursor.x,restoreCursor.y);

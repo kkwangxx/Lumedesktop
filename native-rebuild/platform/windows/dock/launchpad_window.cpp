@@ -165,7 +165,8 @@ void ClipRoundCorners(WidgetBitmap& frame, float radius) {
 }
 }  // namespace
 
-LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bool collection,int iconScale, bool maximized) {
+LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bool collection, int iconScale,
+                                                   bool maximized, int panelScale) {
     Layout layout;
     layout.width = width;
     layout.height = height;
@@ -176,16 +177,19 @@ LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bo
         layout.rows = 3;
         layout.panel = {0, 0, width, height};
         layout.back = {22, 20, 38, 38};
-        layout.search = LayoutFor(width, height, false, iconScale, maximized).search;
+        layout.search = LayoutFor(width, height, false, iconScale, maximized, panelScale).search;
         layout.search.x = std::max(layout.search.x, layout.back.x + layout.back.width + 16);
         layout.search.width = std::min(layout.search.width, width - layout.search.x - 36);
         layout.add = {-1000, -1000, 0, 0};
         layout.maximize = {-1000, -1000, 0, 0};
-        layout.grid = {width * .12f, 74, width * .76f, std::max(120.f, height - 174)};
-        layout.page = {width / 2 - 50, height - 82, 100, 28};
+        const float gridWidth = maximized ? std::min(width * .76f, 620.f) : width * .76f;
+        const float gridHeight = maximized ? std::min(std::max(120.f, height - 174.f), 420.f) : std::max(120.f, height - 174.f);
+        const float gridTop = maximized ? (height - gridHeight) / 2 : 74.f;
+        layout.grid = {(width - gridWidth) / 2, gridTop, gridWidth, gridHeight};
+        layout.page = {width / 2 - 50, maximized ? gridTop + gridHeight + 8.f : height - 82.f, 100, 28};
         layout.previous = {layout.page.x - 46, layout.page.y - 1, 30, 30};
         layout.next = {layout.page.x + 116, layout.page.y - 1, 30, 30};
-        const float icon=IconSize*static_cast<float>(std::clamp(iconScale,50,120))/100;
+        const float icon=(maximized ? 72.f : IconSize)*static_cast<float>(std::clamp(iconScale,50,120))/100;
         layout.columns=std::clamp(static_cast<int>(layout.grid.width/(icon+32)),1,3);
         layout.rows=std::clamp(static_cast<int>(layout.grid.height/(icon+38)),1,3);
         return layout;
@@ -205,12 +209,15 @@ LaunchpadWindow::Layout LaunchpadWindow::LayoutFor(float width, float height, bo
     layout.add = {left + searchWidth + 12, 23 + top, addSize, addSize};
     layout.maximize = MaximizeAvailable ? WidgetRect{width - maxSize - 22, 25 + top, maxSize, maxSize} : WidgetRect{-1000, -1000, 0, 0};
     if (maximized) {
-        const float side = std::max(36.f, width * .07f);
-        layout.grid = {side, 80 + top + 24, width - 2 * side, std::max(60.f, height - 80 - top - 24 - 72)};
+        const float scale = static_cast<float>(panelScale) / 100;
+        const float gridWidth = std::min(width * .90f, 1092.f * scale);
+        const float gridHeight = std::min(std::max(60.f, height - 176.f), 650.f * scale);
+        layout.grid = {(width - gridWidth) / 2, 96.f + std::max(0.f, (height - 176.f - gridHeight) / 2),
+                       gridWidth, gridHeight};
         layout.page = {width / 2 - 50, height - 56, 100, 30};
         layout.previous = {width / 2 - 96, height - 56, 30, 30};
         layout.next = {width / 2 + 66, height - 56, 30, 30};
-        const float icon=IconSize*static_cast<float>(std::clamp(iconScale,50,120))/100;
+        const float icon=72.f*static_cast<float>(std::clamp(iconScale,50,120))/100;
         layout.columns=std::clamp(static_cast<int>(layout.grid.width/(icon+32)),1,dock::Columns);
         layout.rows=std::clamp(static_cast<int>(layout.grid.height/(icon+64)),1,MaximizedRows);
         return layout;
@@ -260,6 +267,7 @@ LaunchpadWindow::HitResult LaunchpadWindow::Hit(const Layout& layout, std::size_
 
 struct LaunchpadWindow::Impl {
     const bool compact;
+    const bool fullscreen;
     struct ItemMotion {
         DockSpring x, y, scale{1, 0};
         bool placed = false;
@@ -288,7 +296,7 @@ struct LaunchpadWindow::Impl {
     UINT caretInterval = 0;
     COLORREF matte = 0;
     ULONG watch = 0;
-    int page = 0, hover = -1;
+    int page = 0, hover = -1, keyboardIndex = -1;
     HitKind hoverKind = HitKind::None;
     std::string query;
     std::wstring typed;  // keys pressed before the search field appears
@@ -298,7 +306,7 @@ struct LaunchpadWindow::Impl {
     float width = 0, height = 0;
     int panelScale=100,iconScale=100;RECT dockAnchor{};
     bool maximized = false;
-    bool Full() const { return MaximizeAvailable && maximized && !compact; }
+    bool Full() const { return fullscreen || (MaximizeAvailable && maximized && !compact); }
     float Radius() const { return Full() ? 0.f : CornerRadius; }
     DockSpring presence, spreadX{1, 0}, spreadY{1, 0};
     DockSpring collectionExpand;
@@ -636,15 +644,25 @@ struct LaunchpadWindow::Impl {
     }
     FrameClock clock;
     Impl(HINSTANCE i, LaunchpadPorts p, Presentation presentation)
-        : compact(presentation == Presentation::CollectionPopup), instance(i), ports(std::move(p)) {}
+        : compact(presentation == Presentation::CollectionPopup), fullscreen(presentation == Presentation::Fullscreen),
+          instance(i), ports(std::move(p)) {}
     ~Impl() { Stop(); }
-    Layout CurrentLayout() const { return compact ? PopupLayoutFor(width, height) : LayoutFor(width, height, collectionView,iconScale,Full()); }
-    WidgetRect TitleField() const { return compact ? CurrentLayout().search : WidgetRect{width / 2 - 120, height - 44, 240, 30}; }
+    Layout CurrentLayout() const {
+        return compact ? PopupLayoutFor(width, height) : LayoutFor(width, height, collectionView, iconScale, Full(), panelScale);
+    }
+    WidgetRect TitleField() const {
+        const auto layout = CurrentLayout();
+        if (compact) return layout.search;
+        return {width / 2 - 120, fullscreen ? layout.grid.y - 40.f : height - 44.f, 240, 30};
+    }
     bool SearchReady() const {
         return visible && !closing && !renaming && !presenceMoving && !collectionMoving && !collectionClosing &&
                (!collectionView || !compact);
     }
-    float IconSide(WidgetRect cell)const{return std::max(1.f,std::min({IconSize*static_cast<float>(compact?100:iconScale)/100,cell.width-20,cell.height-LabelHeight-14}));}
+    float IconSide(WidgetRect cell) const {
+        const float desired = (fullscreen ? 72.f : IconSize) * static_cast<float>(compact ? 100 : iconScale) / 100;
+        return std::max(1.f, std::min({desired, cell.width - 20, cell.height - LabelHeight - 14}));
+    }
     WidgetRect CollectionPanel() const {
         const float e = std::clamp(collectionExpand.value, 0.f, 1.f);
         const auto target = LayoutFor(width, height, true).panel;
@@ -804,7 +822,7 @@ struct LaunchpadWindow::Impl {
         window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, wc.lpszClassName, compact ? L"Lume 收纳" : L"Lume 启动台", WS_POPUP,
                                  0, 0, 1, 1, nullptr, nullptr, instance, this);
         if (!window) return false;
-        window_layer::Register(window,window_layer::Kind::Popup);
+        window_layer::Register(window, fullscreen ? window_layer::Kind::ExplicitTool : window_layer::Kind::Popup);
         // Drop files or Windows shell items onto a collection or the flat grid.
         // The target is attached to this window only; it never touches Explorer.
         dropTarget.Attach(window,
@@ -818,6 +836,7 @@ struct LaunchpadWindow::Impl {
         shown = ports.filter ? ports.filter(all, query) : all;
         page = std::clamp(page, 0, Pages() - 1);
         hover = -1;
+        keyboardIndex = -1;
     }
     void Refresh() {
         if (collectionClosing) return;
@@ -856,13 +875,13 @@ struct LaunchpadWindow::Impl {
         if (opening) {
             mainPage = page; mainQuery = query;
             FreezeSearch();
-            Paint(); // Include the exact input text in the collection backdrop.
-            collectionSharp = std::make_shared<const WidgetBitmap>(bitmap);
-            // Snapshot the main grid before switching content. The expanded
-            // collection is drawn over this genuinely blurred frame.
-            auto blurred = Blur(bitmap, std::max(1, MulDiv(20, static_cast<int>(dpi), 96)));
-            collectionBackground = blurred.pixels.empty()
-                ? nullptr : std::make_shared<const WidgetBitmap>(std::move(blurred));
+            if (!fullscreen) {
+                Paint(); // Include the exact input text in the collection backdrop.
+                collectionSharp = std::make_shared<const WidgetBitmap>(bitmap);
+                auto blurred = Blur(bitmap, std::max(1, MulDiv(20, static_cast<int>(dpi), 96)));
+                collectionBackground = blurred.pixels.empty()
+                    ? nullptr : std::make_shared<const WidgetBitmap>(std::move(blurred));
+            }
             collectionExpand = {0, 0};
             collectionFrom = {width / 2, height / 2, 1, 1};
             const auto mainLayout = LayoutFor(width, height, false,iconScale);
@@ -1048,6 +1067,25 @@ struct LaunchpadWindow::Impl {
         dpi = GetDpiForWindow(window);
         if (!dpi) dpi = 96;
         const auto px = [&](float dip) { return static_cast<int>(std::lround(dip * static_cast<float>(dpi) / 96)); };
+        if (fullscreen) {
+            final = info.rcMonitor;
+            const int monitorWidth = final.right - final.left, monitorHeight = final.bottom - final.top;
+            // Keep the grid available on displays larger than WidgetCanvas can allocate.
+            constexpr double pixelBudget = 16000000;
+            if (const auto pixels = static_cast<double>(monitorWidth) * monitorHeight; pixels > pixelBudget) {
+                const auto scale = std::sqrt(pixelBudget / pixels);
+                const int w = static_cast<int>(monitorWidth * scale);
+                const int h = static_cast<int>(monitorHeight * scale);
+                final.left += (monitorWidth - w) / 2;
+                final.top += (monitorHeight - h) / 2;
+                final.right = final.left + w;
+                final.bottom = final.top + h;
+            }
+            width = static_cast<float>(final.right - final.left) * 96 / dpi;
+            height = static_cast<float>(final.bottom - final.top) * 96 / dpi;
+            dockAnchor = dockBounds;
+            return width > 0 && height > 0;
+        }
         const int workWidth = info.rcWork.right - info.rcWork.left;
         const int gap = px(16);
         if (dockEdge != dock::Edge::Bottom) {
@@ -1124,7 +1162,9 @@ struct LaunchpadWindow::Impl {
         dockEdge = edge;
         BOOL animate = TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animate, 0);
-        reducedMotion = !animate;
+        // The panel animation scales and uploads a bitmap on every frame.
+        // Use the steady frame for the monitor-sized surface.
+        reducedMotion = fullscreen || !animate;
         if(!Geometry(dockBounds))return false;
         lastDock = dockBounds;
         if (!prepareOnly) rewarm = true;
@@ -1192,7 +1232,8 @@ struct LaunchpadWindow::Impl {
             spreadY = {DropletY, 0};
             return true;
         }
-        SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        SetWindowPos(window, fullscreen ? HWND_TOPMOST : HWND_TOP, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         ShowWindow(window, SW_SHOW);
         holdUntil = AnimationSeconds() + .12;
         SetForegroundWindow(window);
@@ -1243,7 +1284,7 @@ struct LaunchpadWindow::Impl {
         HideGhost();
         FreezeSearch();
         // Retain the same text/selection as the live EDIT throughout closing.
-        Paint();
+        if (!fullscreen) Paint();
         visible = false;
         closing = true;
         pressed = dragged = drop = -1;
@@ -1414,7 +1455,13 @@ struct LaunchpadWindow::Impl {
             const POINT origin{final.left,final.top};
             PaintAcrylic(*canvas,window,glass_scope::Dock,{0,0,width,height},Radius(),&origin);
         }
-        if (collectionView && !compact) {
+        if (fullscreen)
+            canvas->Rounded({0, 0, width, height}, 0, 0x152030, transparent ? .94f : .63f);
+        if (collectionView && fullscreen) {
+            const auto& grid = layout.grid;
+            canvas->Rounded({grid.x - 18.f, grid.y - 48.f, grid.width + 36.f, grid.height + 96.f},
+                            24, 0xffffff, .10f);
+        } else if (collectionView && !compact) {
             if (collectionSharp) canvas->ImageFrame(collectionSharp, {0, 0, width, height}, 1 - alpha);
             if (collectionBackground) canvas->ImageFrame(collectionBackground, {0, 0, width, height}, alpha);
             else canvas->Rounded({0, 0, width, height}, Radius(), 0x07111f, .72f);
@@ -1439,6 +1486,7 @@ struct LaunchpadWindow::Impl {
             // Search field and add button sit on frosted glass panels (as the calendar's
             // round buttons do); only their glyphs are drawn here.
             const float gx = field.x + 22 * s, gy = field.y + field.height / 2 - 1 * s;
+            if (fullscreen) canvas->Rounded(field, field.height / 2, 0xffffff, .13f);
             canvas->AnnularSector(gx, gy, 5.2f * s, 6.6f * s, 0, 360, 0xffffff, .8f * alpha);
             canvas->Line(gx + 4.6f * s, gy + 4.6f * s, gx + 8.6f * s, gy + 8.6f * s, 0xffffff, .8f * alpha, 1.5f * s);
             if (!collectionView) {
@@ -1473,13 +1521,13 @@ struct LaunchpadWindow::Impl {
                 if (searchFrame && typed.empty() && !renaming) canvas->ImageFrame(searchFrame, text, alpha);
                 else if (renaming && !query.empty()) canvas->Text(OrganizerWide(query), text, 14 * s, 0xffffff, .95f);
                 else if (!typed.empty()) canvas->Text(typed, text, 14 * s, 0xffffff, .95f);
-                else canvas->Text(collectionView ? L"搜索当前收纳" : L"搜索桌面项目", text, 14 * s, 0xffffff, .55f * alpha);
+                else canvas->Text(collectionView ? L"搜索当前收纳" : L"搜索应用、文件或收纳", text, 14 * s, 0xffffff, .55f * alpha);
             }
         }
         // Items; the dragged one floats above the rest.
         const auto items = PageEntries();
         if (items.empty())
-            canvas->Text(!query.empty() ? L"没有找到匹配的项目" : collectionView ? L"这个收纳还是空的" : L"桌面上没有项目",
+            canvas->Text(!query.empty() ? L"没有找到匹配的项目" : collectionView ? L"这个收纳还是空的" : L"没有可启动的项目",
                          R(layout.grid), 15 * s, 0xffffff, .6f, false, WidgetTextAlign::Center);
         int floating = -1;
         for (std::size_t i = 0; i < items.size(); ++i) {
@@ -1497,8 +1545,17 @@ struct LaunchpadWindow::Impl {
             };
             chevron(layout.previous, true, page > 0 ? (hoverKind == HitKind::Previous ? 1.f : .7f) : .2f);
             chevron(layout.next, false, page + 1 < pages ? (hoverKind == HitKind::Next ? 1.f : .7f) : .2f);
-            canvas->Text(std::to_wstring(page + 1) + L" / " + std::to_wstring(pages), R(layout.page), 14 * s, 0xffffff, .8f,
-                         false, WidgetTextAlign::Center);
+            if (fullscreen && pages <= 9) {
+                const float center = layout.page.x + layout.page.width / 2;
+                const float y = layout.page.y + layout.page.height / 2;
+                for (int i = 0; i < pages; ++i) {
+                    const float x = center + (i - (pages - 1) / 2.f) * 11.f;
+                    canvas->Ellipse(R({x - 3.f, y - 3.f, 6.f, 6.f}), 0xffffff, (i == page ? .94f : .34f) * alpha);
+                }
+            } else {
+                canvas->Text(std::to_wstring(page + 1) + L" / " + std::to_wstring(pages), R(layout.page), 14 * s, 0xffffff, .8f,
+                             false, WidgetTextAlign::Center);
+            }
         }
         // The ghost window paints the dragged item; the in-panel copy is only a
         // fallback for a ghost that could not be created.
@@ -1516,6 +1573,10 @@ struct LaunchpadWindow::Impl {
         const WidgetRect localIcon{x + (cell.width - icon) / 2, top, icon, icon};
         const auto iconRect = floating ? localIcon : MapCollectionRect(localIcon);
         const float alpha = floating ? 1.f : CollectionAlpha();
+        if (fullscreen && !floating && keyboardIndex == static_cast<int>(index)) {
+            const auto tile = MapCollectionRect({x + 7, y + 4, cell.width - 14, cell.height - 8});
+            canvas->Rounded(tile, 16.f, 0xffffff, .17f * alpha);
+        }
         if (entry.collection) {
             // A launchpad collection uses the add button's frosted-glass tile
             // language instead of a file icon, so it never looks like a folder
@@ -1751,6 +1812,7 @@ struct LaunchpadWindow::Impl {
         if (next == page) return;
         page = next;
         hover = -1;
+        keyboardIndex = -1;
         // The new page slides in from the side it came from.
         const auto layout = CurrentLayout();
         const auto items = PageEntries();
@@ -1758,13 +1820,14 @@ struct LaunchpadWindow::Impl {
             if (IsDragged(items[i])) continue;
             const auto cell = Cell(layout, static_cast<int>(i));
             auto& m = motion[items[i].path];
-            m.x = {cell.x + static_cast<float>(delta) * layout.grid.width * .35f, 0};
+            m.x = {cell.x + (reducedMotion ? 0.f : static_cast<float>(delta) * layout.grid.width * .35f), 0};
             m.y = {cell.y, 0};
             m.scale = {reducedMotion ? 1.f : .9f, 0};
             m.placed = true;
         }
         Animate();
         Paint();
+        if (fullscreen && ports.visibility) ports.visibility();
     }
     // While dragging, resting near a grid edge turns the page.
     void EdgeTurn() {
@@ -2084,7 +2147,7 @@ struct LaunchpadWindow::Impl {
                 const BYTE channel = pass ? 255 : 140;
                 direct_write::Style style;
                 style.size = 14.f * static_cast<float>(dpi) / 96.f;
-                direct_write::Draw(dib.dc, collectionView ? L"搜索当前收纳" : L"搜索桌面项目", text, RGB(channel, channel, channel), style);
+                direct_write::Draw(dib.dc, collectionView ? L"搜索当前收纳" : L"搜索应用、文件或收纳", text, RGB(channel, channel, channel), style);
             }
             GUITHREADINFO caret{};
             caret.cbSize = sizeof(caret);
@@ -2139,7 +2202,26 @@ struct LaunchpadWindow::Impl {
     }
     void OpenFirst() {
         const auto items = PageEntries();
-        if (!items.empty()) OpenEntry(items.front());
+        if (!items.empty()) {
+            const auto index = keyboardIndex >= 0 && keyboardIndex < static_cast<int>(items.size()) ? keyboardIndex : 0;
+            OpenEntry(items[static_cast<std::size_t>(index)]);
+        }
+    }
+    bool MoveKeyboardSelection(WPARAM key) {
+        if (!fullscreen) return false;
+        const int columns = CurrentLayout().columns;
+        const int delta = key == VK_UP ? -columns : key == VK_DOWN ? columns :
+                          key == VK_LEFT && query.empty() ? -1 : key == VK_RIGHT && query.empty() ? 1 : 0;
+        if (!delta) return false;
+        if (shown.empty()) return true;
+        const int current = page * PageSize() + std::max(0, keyboardIndex);
+        const int next = keyboardIndex < 0 ? current :
+            std::clamp(current + delta, 0, static_cast<int>(shown.size()) - 1);
+        const int nextPage = next / PageSize();
+        if (nextPage != page) Turn(nextPage - page);
+        keyboardIndex = next % PageSize();
+        Paint();
+        return true;
     }
     void Escape() {
         if (collectionView && !compact && (!query.empty() || !typed.empty())) {
@@ -2178,6 +2260,7 @@ struct LaunchpadWindow::Impl {
                 if (w == VK_ESCAPE) { self->Escape(); return 0; }
                 if (w == VK_RETURN) { self->OpenFirst(); return 0; }
                 if (w == VK_PRIOR || w == VK_NEXT) { self->Turn(w == VK_PRIOR ? -1 : 1); return 0; }
+                if (self->MoveKeyboardSelection(w)) return 0;
             }
         }
         const auto result = CallWindowProcW(original, hwnd, message, w, l);
@@ -2350,7 +2433,8 @@ struct LaunchpadWindow::Impl {
                     const POINT inside{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
                     // Leaving the panel towards the Dock hands the drop to it.
                     const bool wasOutside = self->outside;
-                    self->outside = !PtInRect(&client, inside) && self->ports.dragOutside && self->ports.dragOutside(screen);
+                    self->outside = (self->fullscreen || !PtInRect(&client, inside)) &&
+                        self->ports.dragOutside && self->ports.dragOutside(screen);
                     if (!wasOutside && self->outside) {
                         // The Dock owns the insertion gap now; collapse the panel's
                         // own slot so the grid does not keep a stale preview.
@@ -2490,6 +2574,8 @@ struct LaunchpadWindow::Impl {
                 POINT point{static_cast<LONG>(layout.add.x * scale), static_cast<LONG>((layout.add.y + layout.add.height + 4) * scale)};
                 ClientToScreen(hwnd, &point);
                 self->Modal([&] { self->ports.add(point); });
+            } else if (self->fullscreen && !Inside(self->CurrentLayout().search, self->LayoutX(l), self->LayoutY(l))) {
+                self->Hide();
             } else if (self->search) SetFocus(self->search);
             return 0;
         }
@@ -2525,6 +2611,7 @@ struct LaunchpadWindow::Impl {
                 self->Escape();
                 return 0;
             }
+            if (self->MoveKeyboardSelection(w)) return 0;
             if (w == VK_PRIOR || w == VK_LEFT) { self->Turn(-1); return 0; }
             if (w == VK_NEXT || w == VK_RIGHT) { self->Turn(1); return 0; }
             break;
@@ -2557,6 +2644,11 @@ bool LaunchpadWindow::Show(RECT bounds, bool frosted, dock::Edge edge, bool tran
 bool LaunchpadWindow::Prepare(RECT bounds, bool frosted, dock::Edge edge, bool transparent, bool acrylic) { return impl_->Show(bounds, frosted, transparent, true, edge, acrylic); }
 void LaunchpadWindow::Hide() { impl_->Hide(); }
 bool LaunchpadWindow::Visible() const { return impl_->visible; }
+void LaunchpadWindow::FocusSearch() {
+    if (!impl_->visible) return;
+    SetForegroundWindow(impl_->window);
+    if (impl_->search) SetFocus(impl_->search);
+}
 void LaunchpadWindow::Refresh() {
     if (!impl_->visible) return;
     // Mid-opening, the new entries land once the glide settles (FrameMessage).

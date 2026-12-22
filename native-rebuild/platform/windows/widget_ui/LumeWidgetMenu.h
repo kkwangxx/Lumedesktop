@@ -39,7 +39,8 @@ public:
     static UINT ShowLaunchpadAdd(HWND owner, POINT position);
     static UINT ShowLaunchpadAddKind(HWND owner, POINT position);
     // Launchpad collection tile: 40 rename, 41 delete (contents return to the grid).
-    static UINT ShowLaunchpadCollection(HWND owner, POINT position, bool dockActions = false, bool pinned = false);
+    static UINT ShowLaunchpadCollection(HWND owner, POINT position, bool dockActions = false, bool pinned = false,
+                                        bool canDelete = true);
 	struct Action { std::wstring label; UINT command=0; bool enabled=true; };
 	// Application menus are explicitly invoked tools (for example the tray),
 	// independent of desktop-widget visibility and fullscreen suppression.

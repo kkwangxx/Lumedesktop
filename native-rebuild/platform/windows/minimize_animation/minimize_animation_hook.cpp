@@ -5,6 +5,7 @@
 #include "platform/windows/lume_window_ids.h"
 #include <windows.h>
 #include "platform/windows/dock/dock_animation_targets.h"
+#include "platform/windows/dock/dock_wechat.h"
 #include "dock_genie_packet.h"
 #include <dwmapi.h>
 #include <d2d1.h>
@@ -247,6 +248,15 @@ bool Eligible(HWND target) {
     if (!wcscmp(name,L"Shell_TrayWnd") || !wcscmp(name,L"Shell_SecondaryTrayWnd") ||
         !wcscmp(name,L"Progman") || !wcscmp(name,L"WorkerW")) return false;
     return true;
+}
+bool NativeWeChatTransitions() {
+    static const bool wechat = [] {
+        wchar_t image[32768]{};
+        const auto length = GetModuleFileNameW(nullptr, image, ARRAYSIZE(image));
+        return length && length < ARRAYSIZE(image) &&
+            lume::platform::windows::dock_wechat::IsExecutable({image, length});
+    }();
+    return wechat;
 }
 // Called on the target GUI thread, including restore's post-WM_WINDOWPOSCHANGED
 // hook. PrintWindow therefore cannot deadlock waiting for this same GUI thread.
@@ -994,6 +1004,10 @@ void Shown(HWND hwnd,UINT message,WPARAM w,LPARAM parameter) {
 }
 }
 extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeCbt(int code,WPARAM w,LPARAM l) {
+    // WeChat's window procedure must retain control of its minimize, restore
+    // and close sequence. Capturing its Qt window from these callbacks can
+    // block the GUI thread before the native transition completes.
+    if (NativeWeChatTransitions()) return CallNextHookEx(nullptr,code,w,l);
     if (code==HCBT_MINMAX) {
         const auto hwnd=reinterpret_cast<HWND>(w);
         const auto command=ShowCommand(static_cast<std::uintptr_t>(l));
@@ -1031,6 +1045,7 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeCbt(int code,WPARA
     return CallNextHookEx(nullptr,code,w,l);
 }
 extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeShown(int code,WPARAM w,LPARAM l) {
+    if (NativeWeChatTransitions()) return CallNextHookEx(nullptr,code,w,l);
     if (code>=0 && l) {
         const auto* message=reinterpret_cast<const CWPRETSTRUCT*>(l);
         try { Shown(message->hwnd,message->message,message->wParam,message->lParam); } catch (...) {}

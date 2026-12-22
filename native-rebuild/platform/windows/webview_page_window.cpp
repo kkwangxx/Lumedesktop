@@ -226,12 +226,9 @@ struct WebViewPageWindow::State : std::enable_shared_from_this<State> {
     void Layout() {
         if (!hwnd || closing || IsIconic(hwnd)) return;
         RECT client{}; GetClientRect(hwnd, &client);
-        const double dpi = static_cast<double>(verificationRasterDpi?verificationRasterDpi:GetDpiForWindow(hwnd))/96.0;
         const double zoom = Zoom();
         if (controller) controller->SetBoundsAndZoomFactor(client,zoom);
-        // CSS owns the original 34px radius. Preserve its coverage alpha all
-        // the way to DWM instead of clipping it again with a binary HRGN.
-        ConfigureRoundedWindow(hwnd,fullscreen?0.f:static_cast<float>(34.0*zoom*dpi),true);
+        ConfigureRoundedWindow(hwnd,0.f,true);
     }
     void StartSuspend(std::uint32_t generation) {
         if (closing || suspendInFlight) return;
@@ -590,10 +587,7 @@ LRESULT CALLBACK WebViewPageWindow::WindowProc(HWND hwnd, UINT message, WPARAM w
         direct_write::Style style;
         style.flags = DT_LEFT | DT_WORDBREAK | DT_NOPREFIX;
         direct_write::Draw(dc, state->error, rect, RGB(225, 225, 225), style);
-        RECT client{};GetClientRect(hwnd,&client);
-        const double dpi=static_cast<double>(GetDpiForWindow(hwnd))/96.0;
-        const auto zoom=state->Zoom();
-        buffer.Present(state->fullscreen?0.f:static_cast<float>(34*zoom*dpi));
+        buffer.Present(0.f);
         EndPaint(hwnd, &paint); return 0;
     }
     case WM_CLOSE: DestroyWindow(hwnd); return 0;

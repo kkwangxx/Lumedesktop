@@ -32,6 +32,8 @@ let state = initialState(),
   musicDesktopState = {enabled:false,pending:false},
   tab = "settings",
   initialized = false;
+let homeScroll = 0;
+let homeMode = "dock";
 const content = document.querySelector("#content"),
   app = document.querySelector("#app"),
   notice = document.querySelector("#notice");
@@ -122,6 +124,8 @@ function dispatch(event) {
   } else if(state!==previousState) render();
 }
 function render() {
+  const previousHome = content.querySelector(".desktop-home");
+  if (previousHome) homeScroll = previousHome.scrollTop;
   interactionMotion.capture();
   dockSummonShortcut.cancel();
   if (state.view !== "applicationSettings") applicationSettings.hide();
@@ -132,7 +136,8 @@ function render() {
       applicationSettings.show();
       break;
     case "home":
-      content.innerHTML = home({...state,musicDesktop:musicDesktopState});
+      content.innerHTML = home({...state,musicDesktop:musicDesktopState}, homeMode);
+      content.querySelector(".desktop-home").scrollTop = homeScroll;
       break;
     case "musicDesktop":
       content.innerHTML = musicDesktopPage(musicDesktopState,tab);
@@ -182,7 +187,21 @@ content.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button || button.disabled || button.getAttribute('aria-disabled')==='true') return;
   notices.dismiss();
-  if (button.dataset.view) {
+  if (button.hasAttribute("data-home-settings")) {
+    const configuration = content.querySelector("[data-home-configuration]");
+    configuration.querySelector("h2").focus({preventScroll:true});
+    configuration.scrollIntoView({
+      block:"start",
+      behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
+  } else if (button.dataset.homePreview) {
+    homeMode = button.dataset.homePreview;
+    const showcase = button.closest(".desktop-showcase");
+    showcase.dataset.homeMode = homeMode;
+    showcase.querySelectorAll("[data-home-preview]").forEach(control => {
+      control.setAttribute("aria-pressed", String(control === button));
+    });
+  } else if (button.dataset.view) {
     tab = button.dataset.view === "todayTodo" ? "todo" : button.dataset.view === "dock" ? "dock" : "settings";
     dispatch({ type: "navigate", view: button.dataset.view });
   } else if (button.dataset.action === "back") {

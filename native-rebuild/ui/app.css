@@ -28,13 +28,8 @@ body,
 }
 #app {
   position: relative;
-  /* One antialiased mask after page composition. Root/body must stay transparent. */
-  clip-path: inset(0 round 34px);
   background: var(--lume-page-background);
   isolation: isolate;
-}
-#app.fullscreen {
-  clip-path: none;
 }
 [hidden] {
   display: none !important;

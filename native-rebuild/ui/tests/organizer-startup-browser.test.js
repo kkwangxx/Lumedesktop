@@ -53,7 +53,7 @@ function capacityFixture({language}) {
   let pending=null;
   const state={version:1,type:'organizer-state',enabled:true,running:true,locked:false,
     material:'liquid-glass',materialStatus:'inactive',loadStatus:'loaded',error:'',width:260,height:44,
-    result:'snapshot',saved:false,title:'Desktop collection',count:73,mode:'collapsed',layout:'icons',iconScale:70,
+    result:'snapshot',saved:false,title:'Desktop collection',count:73,mode:'collapsed',layout:'icons',collectNew:true,
     collections:[{id:'default',title:'Desktop collection',enabled:true,running:true,count:73}]};
   const emit=data=>{received.push(data);listeners.forEach(listener=>listener({data}));};
   const snapshot=()=>emit({...state,collections:state.collections.map(collection=>({...collection})),result:'snapshot',saved:false,error:''});
@@ -79,17 +79,17 @@ function capacityFixture({language}) {
         emit({version:1,type:'app-settings-state',revision:1,language,performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,busy:false,error:'',update:{status:'idle',version:'',progress:0}});
         snapshot();organizerCapacityFixture.navigate();
       });
-      else if(typeof command==='string'&&/^v1\|organizer\|(enabled|material|iconScale)\|/.test(command)){
+      else if(typeof command==='string'&&/^v1\|organizer\|(enabled|material|collectNew)\|/.test(command)){
         if(pending!==null)throw new Error('Duplicate organizer request while busy');
         const [,scope,key,value]=command.split('|');
         if(scope!=='organizer')throw new Error('Unexpected component command');
-        pending={key,value:key==='enabled'?value==='true':key==='iconScale'?Number(value):value};
+        pending={key,value:key==='material'?value:value==='true'};
       }
     },
   }};
 }
 
-test('真实 Edge：中英文折叠收纳的大数量回执解除等待，材质及图标设置可保存回滚',{
+test('真实 Edge：中英文桌面搜索的大数量回执解除等待，材质及自动收纳可保存回滚',{
   skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:90000,
 },async t=>{
   const harness=await createBrowserHarness(path.join(output,'settings'));
@@ -101,15 +101,15 @@ test('真实 Edge：中英文折叠收纳的大数量回执解除等待，材质
       page.on('response',response=>{if(response.status()>=400)report.failedRequests.push(response.url());});
       try {
         await page.addInitScript(capacityFixture,{language});await page.goto(harness.origin);
-        let iconScale=70,material='liquid-glass';
+        let collectNew=true,material='liquid-glass';
         const checkSettings=async count=>{
           const panel=page.locator('[data-settings-scope="organizer"]');await panel.waitFor();
           assert.doesNotMatch(await panel.textContent(),/已收纳项目|Collected items|\d+ 个项目|\d+ items?/);
-          assert.equal(await panel.locator('.setting-row').count(),2);
+          assert.equal(await panel.locator('.setting-row').count(),3);
           assert.equal(await panel.locator('#organizer-material').count(),1);
-          assert.equal(await panel.locator('#organizer-icon-scale').inputValue(),String(iconScale));
+          assert.equal(await panel.locator('[data-action="organizer-collect-new"]').getAttribute('aria-checked'),String(collectNew));
           assert.equal(await panel.locator('[data-action="organizer-reset"]').isEnabled(),true);
-          assert.equal(await panel.locator('.settings-component-title').textContent(),language==='en'?'Icon organizer':'图标收纳');
+          assert.equal(await panel.locator('.settings-component-title').textContent(),language==='en'?'Desktop search':'桌面搜索');
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
           await page.evaluate(()=>document.fonts.ready);
           await page.screenshot({path:path.join(harness.output,`${language}-${width}-count-${count}.png`),fullPage:true,animations:'disabled'});
@@ -138,38 +138,37 @@ test('真实 Edge：中英文折叠收纳的大数量回执解除等待，材质
             assert.equal(await toggle.getAttribute('aria-checked'),String(enabled));
           }
           await page.evaluate(()=>organizerCapacityFixture.navigate());await checkSettings(count);
-          const materialControl=page.locator('#organizer-material'),slider=page.locator('#organizer-icon-scale');
+          const materialControl=page.locator('#organizer-material'),collect=page.locator('[data-action="organizer-collect-new"]');
           const nextMaterial=material==='liquid-glass'?'frosted-glass':'liquid-glass';
           await materialControl.click();
           await page.locator(`[data-select-owner="organizer-material"][data-select-value="${nextMaterial}"]`).click();
           assert.equal(await page.evaluate(()=>organizerCapacityFixture.commands.at(-1)),`v1|organizer|material|${nextMaterial}`);
           assert.equal(await materialControl.isDisabled(),true);
-          assert.equal(await slider.getAttribute('aria-disabled'),'true');
+          assert.equal(await collect.isDisabled(),true);
           await page.evaluate(count=>organizerCapacityFixture.count(count),count);
           assert.equal(await materialControl.isDisabled(),true,'a compact snapshot cannot settle an outstanding settings write');
           await page.evaluate(()=>organizerCapacityFixture.reply());material=nextMaterial;
           assert.equal(await materialControl.isEnabled(),true);
-          assert.equal(await slider.getAttribute('aria-disabled'),'false');
-          const nextScale=iconScale+7,number=page.locator('#organizer-icon-scale-number');
-          await number.fill(String(nextScale));await number.press('Enter');
-          assert.equal(await page.evaluate(()=>organizerCapacityFixture.commands.at(-1)),`v1|organizer|iconScale|${nextScale}`);
-          assert.equal(await slider.getAttribute('aria-disabled'),'true');
+          assert.equal(await collect.isEnabled(),true);
+          const nextCollect=!collectNew;
+          await collect.click();
+          assert.equal(await page.evaluate(()=>organizerCapacityFixture.commands.at(-1)),`v1|organizer|collectNew|${nextCollect}`);
+          assert.equal(await collect.isDisabled(),true);
           assert.equal(await page.locator('[data-action="organizer-reset"]').isDisabled(),true);
           await page.evaluate(fail=>organizerCapacityFixture.reply(fail),fail);
-          if(!fail)iconScale=nextScale;
-          assert.equal(await slider.inputValue(),String(iconScale),'compact reply keeps the confirmed or rolled-back icon size');
-          assert.equal(await slider.getAttribute('aria-disabled'),'false');
-          assert.equal(await number.inputValue(),String(iconScale));
+          if(!fail)collectNew=nextCollect;
+          assert.equal(await collect.getAttribute('aria-checked'),String(collectNew),'compact reply keeps the confirmed or rolled-back collection setting');
+          assert.equal(await collect.isEnabled(),true);
           assert.equal(await page.locator('[data-action="organizer-reset"]').isEnabled(),true);
           if(fail){
             assert.equal(await page.locator('[data-settings-scope="organizer"] .status[role="alert"]').isVisible(),true);
-            await number.fill(String(nextScale));await number.press('Enter');
-            await page.evaluate(()=>organizerCapacityFixture.reply());iconScale=nextScale;
-            assert.equal(await slider.inputValue(),String(iconScale));
-            assert.equal(await slider.getAttribute('aria-disabled'),'false','retry with a compact reply unlocks settings');
+            await collect.click();
+            await page.evaluate(()=>organizerCapacityFixture.reply());collectNew=nextCollect;
+            assert.equal(await collect.getAttribute('aria-checked'),String(collectNew));
+            assert.equal(await collect.isEnabled(),true,'retry with a compact reply unlocks settings');
           }
           await checkSettings(count);
-          report.controls.push({count,material,iconScale,saved:true,failureRollback:fail});
+          report.controls.push({count,material,collectNew,saved:true,failureRollback:fail});
           report.counts.push({count,enabled,saved:true,failureRollback:fail});
         }
         const messages=await page.evaluate(()=>organizerCapacityFixture.received);
@@ -196,7 +195,6 @@ test('真实 Edge：收纳合并、分开和新建后均可切换到对应组件
     const {page}=fixture;
     const panel=page.locator('[data-settings-scope="organizer"]');
     const selector=panel.locator('[data-settings-instances="organizer"]');
-    const scale=panel.locator('#organizer-icon-scale');
     const title=panel.locator('[data-organizer-title]');
     const desktop={id:'default',title:'桌面',count:21,enabled:true,running:true};
     const files={id:'12345678-1234-1234-1234-1234567890ab',title:'文件',count:4,enabled:true,running:true};
@@ -216,7 +214,6 @@ test('真实 Edge：收纳合并、分开和新建后均可切换到对应组件
       const selected=selector.locator('[role="tab"][aria-selected="true"]');
       assert.equal(await selected.count(),1);
       assert.equal(await selected.getAttribute('data-action'),`organizer-instance-${expected.instance}`);
-      assert.equal(await scale.inputValue(),String(expected.iconScale));
       assert.equal(await title.isVisible(),true);
       assert.equal(await title.textContent(),expected.title);
       assert.equal(await panel.locator(`#organizer-material-options [data-select-value="${expected.material}"]`)

@@ -15,7 +15,7 @@ const components=[
   ['weather',weatherPage,['weather-material']],
   ['almanac',almanacPage,['almanac-material']],
   ['performance',performancePage,['performance-material']],
-  ['organizer',organizerPage,['organizer-title','organizer-material','organizer-icon-scale','organizer-icon-spacing','organizer-show-names']],
+  ['organizer',organizerPage,['organizer-title','organizer-material','organizer-collect-new']],
 ];
 const action=scope=>scope==='clock'?'toggle':`${scope}-toggle`;
 const reset=scope=>scope==='clock'?'reset':`${scope}-reset`;

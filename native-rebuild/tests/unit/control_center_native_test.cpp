@@ -53,6 +53,7 @@ void PrewarmVisibilityRegression(HWND owner){
 }
 LPARAM Point(HWND window,int x,int y){const auto dpi=GetDpiForWindow(window);return MAKELPARAM(MulDiv(x,dpi,96),MulDiv(y,dpi,96));}
 void Click(HWND window,int x,int y){const auto point=Point(window,x,y);SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(window,WM_LBUTTONUP,0,point);Pump();}
+constexpr int kWifiDetailsX=105,kBluetoothDetailsX=212;
 HWND Password(){HWND result=nullptr;EnumThreadWindows(GetCurrentThreadId(),[](HWND window,LPARAM data)->BOOL{wchar_t name[64]{};GetClassNameW(window,name,64);if(std::wstring(name)==L"LumeControlCenterPassword"){*reinterpret_cast<HWND*>(data)=window;return FALSE;}return TRUE;},reinterpret_cast<LPARAM>(&result));return result;}
 void BluetoothIsolationRegression(HWND owner){
     std::atomic<int> reads=0,wifiViews=0,wifiScans=0,volume=-1,discoveries=0,active=0,maximum=0,pairs=0,misrouted=0;
@@ -90,8 +91,8 @@ void BluetoothIsolationRegression(HWND owner){
         Wait([&]{return reads.load()>before;},"control snapshot arrives independently");
     };
     open();const auto window=center.Handle();
-    Click(window,337,95);Wait([&]{return discoveries.load()==1;},"Bluetooth discovery remains blocked in its own queue");
-    Click(window,32,32);Click(window,160,95);
+    Click(window,kBluetoothDetailsX,95);Wait([&]{return discoveries.load()==1;},"Bluetooth discovery remains blocked in its own queue");
+    Click(window,32,32);Click(window,kWifiDetailsX,95);
     Wait([&]{return wifiViews.load()==1;},"Wi-Fi list opens before Bluetooth discovery completes");
     RECT bounds{};GetClientRect(window,&bounds);
     Click(window,308,MulDiv(bounds.bottom,96,GetDpiForWindow(window))-27);
@@ -102,13 +103,13 @@ void BluetoothIsolationRegression(HWND owner){
     const auto closing=GetTickCount64();center.Close();
     Check(GetTickCount64()-closing<200,"closing never joins Bluetooth discovery");
     Wait([&]{return !controls->Running();},"closing retires the control queue immediately");
-    open();Click(window,337,95);
+    open();Click(window,kBluetoothDetailsX,95);
     Wait([&]{return bluetooth->Queued()>0;},"reopened Bluetooth page queues its own generation");
     {std::lock_guard lock(mutex);released=1;}wake.notify_all();
     Wait([&]{return discoveries.load()==2;},"the next discovery starts after the retired discovery finishes");
     Click(window,308,73);
     Check(pairs.load()==0&&maximum.load()==1,"retired devices cannot appear in the reopened page and discovery never overlaps");
-    Click(window,32,32);Click(window,160,95);
+    Click(window,32,32);Click(window,kWifiDetailsX,95);
     Wait([&]{return wifiViews.load()==2;},"Wi-Fi stays available after closing and reopening during discovery");
     {std::lock_guard lock(mutex);released=2;}wake.notify_all();
     Wait([&]{return !bluetooth->Running();},"leaving Bluetooth retires its queue after the blocked call returns");
@@ -117,7 +118,7 @@ void BluetoothIsolationRegression(HWND owner){
     Check(password!=nullptr,"a late Bluetooth result leaves the Wi-Fi network and its connection action intact");
     SendMessageW(password,WM_CLOSE,0,0);Pump();
     {std::lock_guard lock(mutex);released=3;}wake.notify_all();
-    Click(window,32,32);Click(window,337,95);
+    Click(window,32,32);Click(window,kBluetoothDetailsX,95);
     Wait([&]{return discoveries.load()==3&&active.load()==0;},"a fresh Bluetooth page receives current devices");Pump(50);
     Click(window,308,73);Wait([&]{return pairs.load()==1;},"Bluetooth pairing uses the dedicated queue");
     Check(misrouted.load()==0,"Bluetooth discovery actions stay out of the control queue");
@@ -160,7 +161,7 @@ void CheckFirstFrames(ControlCenterWindow& center,ULONGLONG opening,unsigned& fr
         const int bottomSample=MulDiv(bounds.bottom-bounds.top,96,dpi)-10;
         if(pixel(5,120)==RGB(30,30,34)||pixel(367,120)==RGB(30,30,34)||pixel(186,bottomSample)==RGB(30,30,34))++placeholders;
         const auto glass=GlassSurface(center.Handle());if(glass&&IsWindowVisible(glass)){
-            const auto tile=pixel(108,69);const bool controls=std::abs(static_cast<int>(GetRValue(tile))-91)<6&&std::abs(static_cast<int>(GetGValue(tile))-123)<6&&std::abs(static_cast<int>(GetBValue(tile))-234)<6;
+            const auto tile=pixel(30,92);const bool controls=std::abs(static_cast<int>(GetRValue(tile))-91)<6&&std::abs(static_cast<int>(GetGValue(tile))-123)<6&&std::abs(static_cast<int>(GetBValue(tile))-234)<6;
             Check(controls,"the first visible glass surface includes the panel controls");
             if(!glassSeen){glassSeen=true;firstMs=GetTickCount64()-opening;}
         }
@@ -252,7 +253,7 @@ int main(int argc,char** argv){
             RECT bounds{};GetWindowRect(window,&bounds);const auto outside=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,wc.lpszClassName,L"Outside click test",WS_POPUP,bounds.left-96,bounds.top+60,80,80,nullptr,nullptr,wc.hInstance,nullptr);Check(outside!=nullptr,"nonactivating outside test window");ShowWindow(outside,SW_SHOWNOACTIVATE);
             POINT original{};GetCursorPos(&original);const POINT inside{bounds.left+30,bounds.top+20},away{bounds.left-56,bounds.top+100};
             MouseClick(inside);Check(center.IsOpen(),"a real inside click keeps the panel open");
-            detailsAt(160);settingsClick();Pump(80);Check(!opened.empty()&&center.IsOpen(),"failed settings launch retains the inline list");
+            detailsAt(kWifiDetailsX);settingsClick();Pump(80);Check(!opened.empty()&&center.IsOpen(),"failed settings launch retains the inline list");
             MouseClick(away);Wait([&]{return !center.IsOpen();},"a real outside click dismisses the panel even when the clicked window does not activate");
             POINT current{};if(GetCursorPos(&current)&&std::abs(current.x-away.x)<=2&&std::abs(current.y-away.y)<=2)SetCursorPos(original.x,original.y);
             Wait([&]{return !queue->Running();},"outside dismissal removes the worker binding");DestroyWindow(outside);DestroyWindow(owner);UnregisterClassW(wc.lpszClassName,wc.hInstance);
@@ -264,7 +265,7 @@ int main(int argc,char** argv){
         Click(window,233,246);Wait([&]{return volume.load()==75;},"native volume slider keeps correct scaling");
         SendMessageW(window,WM_KEYDOWN,VK_RIGHT,0);Pump();Wait([&]{return volume.load()==76;},"focused slider supports keyboard adjustment");
         Click(window,36,246);Wait([&]{return muted.load();},"mute button uses worker state");
-        detailsAt(160);Check(opened.empty(),"Wi-Fi arrow stays in Lume");
+        detailsAt(kWifiDetailsX);Check(opened.empty(),"Wi-Fi arrow stays in Lume");
         Click(window,308,73);const auto password=Password();Check(password&&GetWindow(password,GW_OWNER)==window,"an unfamiliar secured network requests its password");
         SetWindowTextW(GetDlgItem(password,1),L"test-only-password");
         SendMessageW(password,WM_COMMAND,MAKEWPARAM(2,BN_CLICKED),0);
@@ -272,7 +273,7 @@ int main(int argc,char** argv){
         Check(!IsWindow(password)&&center.IsOpen(),"password submission returns to the inline Wi-Fi list");
         settingsClick();Pump();Check(opened==std::vector<std::wstring>{L"ms-settings:network-wifisettings",L"ms-settings:network-status",L"ms-settings:"}&&center.IsOpen(),"Wi-Fi settings falls back to Windows Settings and retains the center if no page opens");
         wifiRadioMissing=true;
-        Click(window,32,32);detailsAt(160);Pump(180);
+        Click(window,32,32);detailsAt(kWifiDetailsX);Pump(180);
         RECT wifiBounds{};GetClientRect(window,&wifiBounds);
         Click(window,308,MulDiv(wifiBounds.bottom,96,GetDpiForWindow(window))-27);
         Wait([&]{return wifiRetries.load()==1;},"a known Wi-Fi adapter remains refreshable when the radio state is unavailable");
@@ -281,16 +282,45 @@ int main(int argc,char** argv){
         wifiRadioMissing=false;
         Click(window,32,32);
         deviceReadFailed=true;
-        detailsAt(337);Pump(180);
+        detailsAt(kBluetoothDetailsX);Pump(180);
         RECT bounds{};GetClientRect(window,&bounds);
         Click(window,308,MulDiv(bounds.bottom,96,GetDpiForWindow(window))-27);
         Wait([&]{return bluetoothRetries.load()==1;},"a failed device list exposes a retry in the Bluetooth details");
         Pump(120);
         Click(window,308,73);Wait([&]{return pairings.load()==1;},"the Bluetooth list shows the device after retry and can pair");
         SendMessageW(window,WM_KEYDOWN,VK_ESCAPE,0);Check(center.IsOpen(),"escape returns to the main controls without closing the center");
-        detailsAt(337);allowLaunch=true;settingsClick();Pump();Check(opened.back()==L"ms-settings:bluetooth"&&!center.IsOpen(),"Bluetooth settings remains available for more management");
+        detailsAt(kBluetoothDetailsX);allowLaunch=true;settingsClick();Pump();Check(opened.back()==L"ms-settings:bluetooth"&&!center.IsOpen(),"Bluetooth settings remains available for more management");
         Check(center.Toggle(GetModuleHandleW(nullptr),owner,RECT{500,800,540,840},look),"reopen after settings");Pump();
-        Click(window,90,346);Click(window,90,306);Wait([&]{return outputs.load()==1;},"native output picker selects second endpoint");
+        opened.clear();allowLaunch=false;
+        RECT originalPanel{},morePanel{};GetWindowRect(window,&originalPanel);
+        SendMessageW(window,WM_MOUSEWHEEL,MAKEWPARAM(0,static_cast<WORD>(-WHEEL_DELTA/2)),0);
+        SendMessageW(window,WM_MOUSEWHEEL,MAKEWPARAM(0,static_cast<WORD>(-WHEEL_DELTA/2)),0);
+        GetWindowRect(window,&morePanel);
+        Check(center.Handle()==window&&EqualRect(&originalPanel,&morePanel),"quick settings wheel switches pages in the same fixed panel");
+        Click(window,66,95);
+        Click(window,172,95);
+        Click(window,278,95);
+        Click(window,66,174);
+        Click(window,172,174);
+        Check(opened.size()==7&&opened[0]==L"ms-settings:crossdevice"&&opened[1]==L"ms-settings:display"&&
+              opened[2].ends_with(L"\\DisplaySwitch.exe")&&opened[3]==L"ms-settings:project"&&
+              opened[4].ends_with(L"\\LiveCaptions.exe")&&opened[5]==L"ms-settings:easeofaccess-closedcaptioning"&&
+              opened[6]==L"ms-settings:powersleep"&&center.IsOpen(),"more page invokes each Windows target and keeps the panel on launch failure");
+        Click(window,90,346);Click(window,90,306);Wait([&]{return outputs.load()==1;},"native output picker remains available on the second page");
+        Click(window,344,95);
+        Click(window,66,174);
+        Click(window,278,174);
+        Check(opened.size()==9&&opened[7]==L"ms-settings:nightlight"&&opened[8]==L"ms-settings:easeofaccess",
+              "first page indicator returns to the Night light and Accessibility shortcuts");
+        Click(window,344,177);
+        SendMessageW(window,WM_MOUSEWHEEL,MAKEWPARAM(0,WHEEL_DELTA),0);
+        Click(window,66,174);
+        Check(opened.size()==10&&opened.back()==L"ms-settings:nightlight","scrolling up returns to the first page");
+        SendMessageW(window,WM_KEYDOWN,VK_NEXT,0);
+        allowLaunch=true;
+        Click(window,172,174);
+        Check(opened.size()==11&&opened.back()==L"ms-settings:powersleep"&&!center.IsOpen(),"successful launch dismisses the quick settings panel");
+        Check(center.Toggle(GetModuleHandleW(nullptr),owner,RECT{500,800,540,840},look),"reopen after a quick shortcut");Pump();
         center.Close();Check(!center.IsOpen()&&!IsWindowVisible(window),"close hides the native host");Wait([&]{return !queue->Running();},"close unbinds and releases the worker thread");
         const auto idle=refreshes.load();Pump(80);Check(refreshes.load()==idle&&queue->Queued()==0,"closed panel stops all system polling");
         slow=true;Check(center.Toggle(GetModuleHandleW(nullptr),owner,RECT{500,800,540,840},ControlCenterWindow::Material::None),"reopen starts a new worker generation");

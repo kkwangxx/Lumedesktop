@@ -152,8 +152,8 @@ test('organizer settings explain reference-only removal and confirmed state',()=
   assert.match(card({id:'organizer',title:'图标收纳'},state,true),/aria-checked="true"[^>]*data-action="organizer-toggle"/);
   assert.match(html,/data-select-value="frosted-glass"/);
   const details=organizerPage(state,'details');
-  assert.match(details,/显示方式.*折叠或展开.*列表或图标/);
-  assert.match(details,/右键图标.*Windows 文件菜单.*Delete 键.*移出收纳.*保留原文件/);
+  assert.match(details,/桌面搜索框.*方向键.*Enter.*Esc/);
+  assert.match(details,/右键单击项目.*移出收纳.*保留原文件/);
   assert.doesNotMatch(details,/删除设置/);
   assert.doesNotMatch(html,/未接入/);
   const pending=reduce(state,{type:'request',scope:'organizer'});
@@ -172,25 +172,21 @@ test('organizer settings omit collected-item statistics while retaining controls
       const html=organizerPage(state);
       assert.equal(state.organizer.count,count,'native count data is still retained');
       assert.doesNotMatch(html,/已收纳项目|Collected items|\d+ 个项目|\d+ items?/);
-      assert.equal((html.match(/class="setting-row(?:\s|")/g)||[]).length,6,'settings expose name, material, size, spacing, name visibility and collecting new icons');
+      assert.equal((html.match(/class="setting-row(?:\s|")/g)||[]).length,3,'settings expose name, search material and collecting new icons');
       assert.match(html,/data-organizer-title[\s\S]*id="organizer-material"/);
       assert.doesNotMatch(html,/data-action="organizer-rename"/);
-      assert.ok(html.indexOf('id="organizer-material"')<html.indexOf('id="organizer-icon-scale"'));
-      assert.ok(html.indexOf('id="organizer-icon-scale"')<html.indexOf('id="organizer-icon-spacing"'));
-      assert.ok(html.indexOf('id="organizer-icon-spacing"')<html.indexOf('data-action="organizer-show-names"'));
-      assert.ok(html.indexOf('data-action="organizer-show-names"')<html.indexOf('data-action="organizer-reset"'));
-      const groupTitles=language==='zh-CN'?['材质','图标']:['Material','Icons'];
+      assert.ok(html.indexOf('id="organizer-material"')<html.indexOf('data-action="organizer-collect-new"'));
+      assert.ok(html.indexOf('data-action="organizer-collect-new"')<html.indexOf('data-action="organizer-reset"'));
+      const groupTitles=language==='zh-CN'?['材质','自动收纳']:['Material','Automatic collection'];
       assert.ok(html.includes(`<h2>${groupTitles[0]}</h2>`));
       assert.ok(html.includes(`<h2>${groupTitles[1]}</h2>`));
       assert.match(html,/data-settings-scope="organizer"/);
-      assert.match(html,/id="organizer-icon-scale-number" type="number"/);
-      assert.match(html,/id="organizer-icon-spacing-number" type="number"/);
+      assert.doesNotMatch(html,/organizer-icon-scale|organizer-icon-spacing|organizer-show-names/);
     }
   } finally {setLanguage('zh-CN');}
 });
-test('organizer icon size is bounded, acknowledged and exposed as a slider',()=>{
+test('legacy organizer icon-size values remain bounded and readable',()=>{
   assert.equal(initialState().organizer.iconScale,70);
-  assert.match(organizerPage(initialState(),'details'),/三个标签.*70%/);
   assert.match(organizerPage(initialState(),'details'),/关闭后不再自动收集到「新增」/);
   const sent=[];const bridge=createBridge({postMessage:value=>sent.push(value)});
   for(const scale of [50,51,100,119,120]){
@@ -198,8 +194,6 @@ test('organizer icon size is bounded, acknowledged and exposed as a slider',()=>
     const host=message({iconScale:scale,width:120});assert.equal(validHostMessage(host),true);
     const state=reduce(initialState(),{type:'host',message:host});
     assert.equal(state.organizer.iconScale,scale);
-    assert.match(organizerPage(state),new RegExp(`id="organizer-icon-scale"[^>]*min="50"[^>]*max="120"[^>]*value="${scale}"`));
-    assert.match(organizerPage(state),/id="organizer-icon-scale-number" type="number"/);
   }
   for(const scale of [49,121,90.5,'100',null]){
     assert.equal(bridge.send('organizer','iconScale',scale),false);
@@ -220,9 +214,6 @@ test('organizer spacing and name visibility are persisted settings with compatib
     const state=reduce(initialState(),{type:'host',message:host});
     assert.equal(state.organizer.iconSpacing,spacing);
     assert.equal(state.organizer.showNames,false);
-    const html=organizerPage(state);
-    assert.match(html,new RegExp(`id="organizer-icon-spacing"[^>]*min="0"[^>]*max="24"[^>]*value="${spacing}"`));
-    assert.match(html,/aria-checked="false"[^>]*data-action="organizer-show-names"/);
   }
   for(const spacing of [-1,25,8.5,'8',null]){
     assert.equal(bridge.send('organizer','iconSpacing',spacing),false);

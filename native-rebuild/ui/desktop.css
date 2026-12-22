@@ -1,31 +1,234 @@
 .desktop-home {
+  padding: 0;
   overflow-y: auto;
-  padding-block: 46px;
+  overflow-x: hidden;
+  scroll-snap-type: y proximity;
+  scrollbar-gutter: stable;
+  color: var(--ui-text, #f4f4f7);
+}
+.desktop-hero {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(20px, 4vh, 44px);
+  min-height: 100%;
+  padding: clamp(50px, 8vh, 86px) clamp(20px, 6vw, 90px) 24px;
+  text-align: center;
+  scroll-snap-align: start;
+  background: radial-gradient(ellipse at 50% 85%, #26345e38, transparent 72%);
+}
+.desktop-wordmark {
+  margin-bottom: 8px;
+  color: var(--ui-muted, #aab6cc);
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: .12em;
+}
+.desktop-hero h1 {
+  margin: 0;
+  font-size: clamp(36px, 5.7vw, 78px);
+  font-weight: 750;
+  line-height: 1.12;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.desktop-hero p {
+  margin: 14px 0 20px;
+  color: var(--ui-muted, #b5bed1);
+  font-size: clamp(14px, 1.5vw, 18px);
+  line-height: 1.6;
+  text-wrap: balance;
+}
+.desktop-settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 16px;
+  border: 1px solid #b0c4ff45;
+  border-radius: 8px;
+  background: #d8e3ff;
+  color: #1b2a49;
+  font-weight: 650;
+  transition: background-color 160ms, transform 160ms;
+}
+.desktop-settings-link:hover {
+  background: #edf2ff;
+  transform: translateY(2px);
+}
+.desktop-showcase {
+  width: min(100%, 980px, 118vh);
+}
+.desktop-preview {
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 2.35;
+  overflow: hidden;
+  border: 1px solid #97b5f878;
+  border-radius: 12px;
+  background: #101b35 url("./assets/home-twilight.jpg") center 66% / cover no-repeat;
+  box-shadow: 0 20px 62px #03061055, inset 0 1px 1px #d7e8ff66;
+  color: #f4f7ff;
+}
+.desktop-preview :is(img, b, span) { display: block; }
+.desktop-preview :is(.desktop-preview-clock, .desktop-preview-dock, .desktop-preview-search,
+  .desktop-preview-grid, .desktop-preview-widgets) {
+  position: absolute;
+  transition: opacity 320ms, transform 380ms cubic-bezier(.2,.7,.2,1);
+}
+.desktop-preview-clock {
+  inset: 13% auto auto 7%;
+  text-align: start;
+  text-shadow: 0 2px 16px #0008;
+}
+.desktop-preview-clock b { font-size: 7.7cqw; font-weight: 530; line-height: 1; letter-spacing: -.05em; }
+.desktop-preview-clock span { margin-top: .6cqw; font-size: 1.6cqw; }
+.desktop-preview-search {
+  inset: 12% auto auto 50%;
+  display: flex;
+  align-items: center;
+  gap: 1.3cqw;
+  width: 39%;
+  padding: 1.2cqw 1.8cqw;
+  transform: translateX(-50%);
+  border: 1px solid #c9d9ff77;
+  border-radius: 1.4cqw;
+  background: #1e2b4da3;
+  text-align: start;
+  font-size: 1.65cqw;
+}
+.desktop-preview-search i {
+  position: relative;
+  width: 1.4cqw;
+  height: 1.4cqw;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.desktop-preview-search i::after {
+  content: "";
+  position: absolute;
+  inset: 90% auto auto 90%;
+  width: .63cqw;
+  height: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+  transform-origin: left;
+}
+.desktop-preview-dock {
+  inset: auto auto 6% 50%;
+  display: flex;
+  gap: 1.1cqw;
+  padding: .55cqw 1.1cqw;
+  border: 1px solid #e5edff90;
+  border-radius: 1.65cqw;
+  background: #8296c447;
+  box-shadow: 0 .6cqw 2cqw #070d1c82;
+  transform: translateX(-50%);
+}
+.desktop-preview-dock img { width: 5.5cqw; height: 5.5cqw; }
+.desktop-preview-grid {
+  inset: 33% auto auto 50%;
+  display: grid;
+  grid-template-columns: repeat(4, 6cqw);
+  gap: 2.4cqw 4cqw;
+  transform: translate(-50%, 1.6cqw) scale(.96);
+  opacity: 0;
+}
+.desktop-preview-grid img { width: 100%; }
+.desktop-preview-widgets {
+  inset: 15% 7% auto auto;
+  display: grid;
+  gap: 1.3cqw;
+  width: 22%;
+  opacity: 0;
+  transform: translateY(1.8cqw);
+}
+.desktop-preview-widgets div {
+  padding: 1.3cqw 1.6cqw;
+  border: 1px solid #d7e4fc77;
+  border-radius: 1.6cqw;
+  background: #7c8fb655;
+  text-align: start;
+  font-size: 1.6cqw;
+}
+.desktop-preview-widgets b { font-size: 4.8cqw; line-height: 1; }
+.desktop-preview-widgets div + div { display: flex; align-items: center; gap: 1cqw; }
+.desktop-preview-widgets img { width: 4.2cqw; }
+[data-home-mode="launchpad"] .desktop-preview-grid { opacity: 1; transform: translateX(-50%); }
+[data-home-mode="launchpad"] .desktop-preview-clock,
+[data-home-mode="launchpad"] .desktop-preview-dock,
+[data-home-mode="widgets"] .desktop-preview-search { opacity: 0; }
+[data-home-mode="launchpad"] .desktop-preview-dock { transform: translate(-50%, 3.2cqw); }
+[data-home-mode="widgets"] .desktop-preview-widgets { opacity: 1; transform: translateY(0); }
+.desktop-preview-controls { display: flex; justify-content: center; gap: 7px; margin-top: 12px; }
+.desktop-preview-controls button {
+  padding: 6px 13px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--ui-muted, #aab6cc);
+  background: transparent;
+}
+.desktop-preview-controls button:hover { color: inherit; }
+.desktop-preview-controls button[aria-pressed="true"] {
+  border-color: #788dc457;
+  background: #7f9ee326;
+  color: inherit;
 }
 .desktop-content {
-  max-width: 1540px;
+  max-width: 1180px;
+  min-height: 100%;
   margin: auto;
+  padding: 64px clamp(20px, 5vw, 70px) 56px;
+  scroll-snap-align: start;
   color: var(--beauty-text, #f4f4f7);
 }
-.desktop-content h1, .desktop-content h2 {
-  margin: 0 0 20px;
-  font-size: 28px;
+.desktop-content h2 {
+  margin: 0 0 16px;
+  font-size: 24px;
   line-height: 1.3;
 }
-.desktop-content h2 {
-  margin-top: 32px;
-  font-size: 22px;
+.desktop-content h2 + .CardGrid + h2 {
+  margin-top: 28px;
 }
 .desktop-content .CardGrid {
-  gap: 18px;
+  gap: 12px;
+  overflow: visible;
   padding: 0;
 }
 .desktop-content .desktop-tools {
   --card-columns: 2;
   grid-template-columns: repeat(2, minmax(0,1fr));
 }
-.desktop-content .desktop-tools > .Card {
-  height: 148px;
+.desktop-content .CardGrid > .Card {
+  min-height: 110px;
+  height: 100%;
+  border-radius: 10px;
+  box-shadow: none;
+}
+.desktop-content .OpenButton { gap: 4px; padding: 11px 13px 30px; }
+.desktop-content .Description { font-size: 12px; line-height: 1.45; }
+.desktop-content .Toggle { right: 10px; bottom: 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .desktop-showcase {
+      animation: desktop-preview-scroll linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 90%;
+    }
+    .desktop-content > .CardGrid {
+      animation: desktop-config-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
+@keyframes desktop-preview-scroll {
+  to { transform: translateY(22px) scale(.96); }
+}
+@keyframes desktop-config-reveal {
+  from { opacity: .62; transform: translateY(13px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-settings-link, .desktop-preview * { transition: none !important; }
 }
 .desktop-preferences {
   display: grid;
@@ -88,7 +291,7 @@
 }
 @media (max-width: 620px) {
   .desktop-content .CardGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

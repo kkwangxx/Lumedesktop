@@ -18,6 +18,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <thread>
@@ -53,12 +54,18 @@ nlohmann::json Encode(const cc::State& s) {
                             {"displays", Choices(s.displays)}}},
             {"battery", {{"available", s.batteryAvailable}, {"percent", s.battery}, {"charging", s.charging}}}};
 }
-// Windows settings pages the panel may open; anything else is refused.
-bool LaunchSettings(HWND owner,const wchar_t* uri){
+bool LaunchWindowsTarget(HWND owner,const wchar_t* target){
     SHELLEXECUTEINFOW info{sizeof(info)};info.fMask=SEE_MASK_FLAG_NO_UI;info.hwnd=owner;
-    info.lpVerb=L"open";info.lpFile=uri;info.nShow=SW_SHOWNORMAL;
+    info.lpVerb=L"open";info.lpFile=target;info.nShow=SW_SHOWNORMAL;
     return ShellExecuteExW(&info)!=FALSE;
 }
+std::wstring SystemToolPath(const wchar_t* name) {
+    wchar_t directory[MAX_PATH]{};
+    const auto length=GetSystemDirectoryW(directory,ARRAYSIZE(directory));
+    if(!length||length>=ARRAYSIZE(directory))return {};
+    return std::wstring(directory,length)+L"\\"+name;
+}
+// Windows settings pages the panel may open; anything else is refused.
 const wchar_t* SettingsUri(const std::string& page) {
     if (page == "wifi") return L"ms-settings:network-wifi";
     if (page == "bluetooth") return L"ms-settings:bluetooth";
@@ -69,6 +76,22 @@ const wchar_t* SettingsUri(const std::string& page) {
     if (page == "wifi-more") return L"ms-settings:network-wifisettings";
     return nullptr;
 }
+struct QuickShortcut {
+    const char* glyph;
+    const wchar_t* zh;
+    const wchar_t* en;
+    const wchar_t* settings;
+    const wchar_t* tool=nullptr;
+};
+constexpr QuickShortcut kQuickShortcuts[]{
+    {"night-light",L"夜间模式",L"Night light",L"ms-settings:nightlight"},
+    {"accessibility",L"辅助功能",L"Accessibility",L"ms-settings:easeofaccess"},
+    {"nearby",L"附近共享",L"Nearby sharing",L"ms-settings:crossdevice"},
+    {"wired-display",L"有线显示",L"Wired display",L"ms-settings:display"},
+    {"project",L"投影",L"Project",L"ms-settings:project",L"DisplaySwitch.exe"},
+    {"captions",L"实时字幕",L"Live captions",L"ms-settings:easeofaccess-closedcaptioning",L"LiveCaptions.exe"},
+    {"power",L"电源",L"Power",L"ms-settings:powersleep"},
+};
 
 // Control changes stay ordered and consecutive slider values collapse.
 // Bluetooth discovery and pairing have their own serial worker.
@@ -189,7 +212,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     HINSTANCE instance=nullptr;
     std::shared_ptr<cc::PanelWorker> worker;
     std::shared_ptr<cc::PanelWorker> bluetoothWorker;
-    std::function<bool(HWND,const wchar_t*)> openSettings;
+    std::function<bool(HWND,const wchar_t*)> openWindowsTarget;
     bool settingsFailed=false;
     cc::PanelWorker::Generation workerGeneration=0;
     cc::PanelWorker::Generation bluetoothGeneration=0;
@@ -204,8 +227,8 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
     RECT anchor{};
     dock::Edge edge=dock::Edge::Bottom;
     Material look=Material::Liquid;
-    bool closing=false,shown=false,fresh=false,haveState=false,en=false,solidFallback=false;
-    int pressed=-1,focus=-1,scroll=0,pickerScroll=0;
+    bool closing=false,shown=false,fresh=false,haveState=false,en=false,solidFallback=false,moreQuickSettings=false;
+    int pressed=-1,focus=-1,scroll=0,pickerScroll=0,quickWheelDelta=0;
     std::string page,picker,dragging,passwordSsid;
     ULONGLONG lastFullRead=0;
     float opacity=1;
@@ -352,21 +375,68 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         else if(key=="volume"||key=="muted"){c.Polygon({x+2,y+7,x+6,y+7,x+11,y+3,x+11,y+17,x+6,y+13,x+2,y+13},0xffffff,alpha);if(key=="muted"){line(14,7,19,13);line(19,7,14,13);}else{c.AnnularSector(x+9,y+10,5,6.5f,45,90,0xffffff,alpha);c.AnnularSector(x+9,y+10,9,10.5f,45,90,0xffffff,alpha);}}
         else if(key=="back"){line(13,3,6,10);line(6,10,13,17);}
         else if(key=="right"){line(7,4,13,10);line(13,10,7,16);}
+        else if(key=="up"){line(6,12,10,8);line(10,8,14,12);}
+        else if(key=="down"){line(6,8,10,12);line(10,12,14,8);}
+        else if(key=="night-light"){
+            c.Polygon({x+10,y+2,x+7,y+6,x+7,y+10,x+10,y+13,x+14,y+14,x+18,y+11,
+                       x+17,y+15,x+14,y+18,x+10,y+19,x+5,y+17,x+2,y+13,x+2,y+8,x+5,y+4},0xffffff,alpha);
+        }else if(key=="accessibility"){
+            c.Ellipse({x+8,y+1,4,4},0xffffff,alpha);
+            line(3,7,10,9);line(10,9,17,7);line(10,8,10,13);line(10,12,6,19);line(10,12,14,19);
+        }else if(key=="nearby"){
+            c.Ellipse({x+8,y+8,4,4},0xffffff,alpha);
+            c.AnnularSector(x+10,y+10,6,7.5f,50,80,0xffffff,alpha);
+            c.AnnularSector(x+10,y+10,6,7.5f,230,80,0xffffff,alpha);
+            line(12,3,17,3);line(3,17,8,17);
+        }else if(key=="wired-display"||key=="project"){
+            line(2,3,18,3);line(18,3,18,14);line(18,14,2,14);line(2,14,2,3);
+            if(key=="wired-display"){line(10,14,10,18);line(6,18,14,18);}
+            else{line(5,17,15,17);line(7,17,5,19);line(13,17,15,19);}
+        }else if(key=="captions"){
+            line(2,4,18,4);line(18,4,18,16);line(18,16,2,16);line(2,16,2,4);
+            line(6,9,9,9);line(11,9,14,9);line(6,12,14,12);
+        }else if(key=="power"){
+            c.AnnularSector(x+10,y+11,6,7.5f,38,284,0xffffff,alpha);
+            line(10,2,10,10);
+        }
         else if(key=="settings"){c.AnnularSector(x+10,y+10,6,8,0,360,0xffffff,alpha);c.AnnularSector(x+10,y+10,2,3.5f,0,360,0xffffff,alpha);for(int i=0;i<8;++i){const float a=i*3.14159265f/4;c.Line(x+10+7*std::cos(a),y+10+7*std::sin(a),x+10+10*std::cos(a),y+10+10*std::sin(a),0xffffff,alpha,3);}}
     }
     void Button(WidgetRect rect,const std::wstring& text,std::string key,Json value={},bool enabled=true){
         Panel(rect,10,enabled?.08f:.03f);Text(text,{rect.x+8,rect.y,rect.width-16,rect.height},12,enabled?1.f:.4f,false,WidgetTextAlign::Center);
         Hit(rect,std::move(key),std::move(value),enabled);
     }
-    void Tile(float x,float y,const std::string& key,const std::wstring& title,const std::wstring& subtitle,bool detail){
+    static WidgetRect QuickTileBounds(int slot) { return {16.f+(slot%3)*106.f,60.f+(slot/3)*82.f,100.f,72.f}; }
+    void RadioTile(int slot,const std::string& key,const std::wstring& title,const std::wstring& subtitle,bool detail){
+        const auto rect=QuickTileBounds(slot);
+        const float bodyWidth=detail?77.f:rect.width;
         const bool available=Available(key.c_str()),on=On(key);const float alpha=available?1.f:.45f;
-        if(on&&available)canvas->Rounded({x,y,165,72},18,Accent());else Panel({x,y,165,72},18);
-        canvas->Ellipse({x+12,y+19,34,34},0xffffff,.10f*alpha);Glyph(key,x+19,y+26,alpha);
-        Text(title,{x+56,y+14,detail?70.f:100.f,24},13.5f,alpha,true);
-        Text(subtitle,{x+56,y+41,detail?70.f:100.f,18},11.5f,alpha*.68f);
-        Hit({x,y,detail?127.f:165.f,72},key,!on,available);
-        if(detail){canvas->Line(x+127,y+1,x+127,y+71,0xffffff,.1f);Glyph("right",x+136,y+26,1.f);
-            Hit({x+127,y,38,72},"page",key);}
+        if(on&&available)canvas->Rounded(rect,14,Accent());else Panel(rect,14);
+        Glyph(key,rect.x+bodyWidth/2.f-10.f,rect.y+8,alpha);
+        Text(title,{rect.x+4,rect.y+29,bodyWidth-8,20},12.5f,alpha,true,WidgetTextAlign::Center);
+        Text(subtitle,{rect.x+4,rect.y+48,bodyWidth-8,18},10.5f,alpha*.68f,false,WidgetTextAlign::Center);
+        Hit({rect.x,rect.y,bodyWidth,rect.height},key,!on,available);
+        if(detail){
+            const float separator=rect.x+bodyWidth;
+            canvas->Line(separator,rect.y+7,separator,rect.y+rect.height-7,0xffffff,.12f);
+            Glyph("right",separator+1.5f,rect.y+26);
+            Hit({separator,rect.y,rect.width-bodyWidth,rect.height},"page",key);
+        }
+    }
+    void ShortcutTile(int slot,std::size_t index){
+        const auto rect=QuickTileBounds(slot);
+        const auto& shortcut=kQuickShortcuts[index];
+        Panel(rect,14);
+        Glyph(shortcut.glyph,rect.x+rect.width/2.f-10.f,rect.y+13);
+        Text(T(shortcut.zh,shortcut.en),{rect.x+4,rect.y+37,rect.width-8,26},12.5f,1.f,true,WidgetTextAlign::Center);
+        Hit(rect,"quick-shortcut",index);
+    }
+    void QuickPageIndicator(){
+        Glyph("up",334,85,moreQuickSettings?1.f:.32f);
+        Glyph("down",334,167,moreQuickSettings?.32f:1.f);
+        canvas->Ellipse({341,124,6,6},0xffffff,moreQuickSettings?.28f:.92f);
+        canvas->Ellipse({341,142,6,6},0xffffff,moreQuickSettings?.92f:.28f);
+        Hit({331,76,25,60},"quick-page",false,moreQuickSettings);
+        Hit({331,136,25,60},"quick-page",true,!moreQuickSettings);
     }
     void Slider(float y,const char* key,const char* group,const std::string& glyph){
         const auto info=Group(group);const bool available=fresh&&info.value("available",false);
@@ -380,10 +450,12 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         Hit({55,y+3,243,34},std::string("slider:")+key,{},available);
         if(std::string(key)=="volume")Hit({20,y+4,32,32},"mute",!muted);
     }
-    void Main(){
-        Text(T(L"控制中心",L"Control center"),{16,16,96,32},15,1,true);Glyph("settings",329,22);Hit({322,16,34,32},"settings","home");
-        const auto wifi=Group("wifi");Panel({115,17,145,30},15,.08f);Text(settingsFailed?T(L"设置未能打开",L"Settings unavailable"):state.value("ethernet",false)?T(L"以太网",L"Ethernet"):Wide(wifi.value("ssid",std::string{})),{124,16,127,32},12,.8f);
-        const auto battery=Group("battery");if(battery.value("available",false))Text(std::to_wstring(battery.value("percent",0))+L"%",{269,16,50,32},12,.75f);
+    void QuickTiles(const Json& wifi){
+        if(moreQuickSettings){
+            for(std::size_t shortcut=2;shortcut<std::size(kQuickShortcuts);++shortcut)
+                ShortcutTile(static_cast<int>(shortcut-2),shortcut);
+            return;
+        }
         const auto sub=[&](const char* key){
             if(!fresh)return T(L"正在读取…",L"Loading…");
             if(!Available(key)){
@@ -392,13 +464,23 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             }
             return On(key)?T(L"已开启",L"On"):T(L"已关闭",L"Off");
         };
-        Tile(16,60,"wifi",L"Wi-Fi",wifi.value("ssid",std::string{}).empty()?sub("wifi"):Wide(wifi["ssid"].get<std::string>()),true);
-        Tile(191,60,"bluetooth",T(L"蓝牙",L"Bluetooth"),sub("bluetooth"),true);
+        const auto ssid=wifi.value("ssid",std::string{});
+        RadioTile(0,"wifi",L"Wi-Fi",ssid.empty()?sub("wifi"):Wide(ssid),true);
+        RadioTile(1,"bluetooth",T(L"蓝牙",L"Bluetooth"),sub("bluetooth"),true);
+        RadioTile(2,"airplane",T(L"飞行模式",L"Airplane mode"),sub("airplane"),false);
+        ShortcutTile(3,0);
         const auto reason=Group("hotspot").value("reason",std::string{});
         const auto hotSub=Available("hotspot")?sub("hotspot"):reason=="no-network"?T(L"未连接网络",L"No network"):
             reason=="policy"?T(L"已被策略禁用",L"Blocked by policy"):reason=="hardware"?T(L"网卡不支持",L"Unsupported adapter"):sub("hotspot");
-        Tile(16,142,"hotspot",T(L"移动热点",L"Mobile hotspot"),hotSub,false);
-        Tile(191,142,"airplane",T(L"飞行模式",L"Airplane mode"),sub("airplane"),false);
+        RadioTile(4,"hotspot",T(L"移动热点",L"Mobile hotspot"),hotSub,false);
+        ShortcutTile(5,1);
+    }
+    void Main(){
+        Text(T(L"控制中心",L"Control center"),{16,16,96,32},15,1,true);Glyph("settings",329,22);Hit({322,16,34,32},"settings","home");
+        const auto wifi=Group("wifi");Panel({115,17,145,30},15,.08f);Text(settingsFailed?T(L"无法打开",L"Couldn't open"):state.value("ethernet",false)?T(L"以太网",L"Ethernet"):Wide(wifi.value("ssid",std::string{})),{124,16,127,32},12,.8f);
+        const auto battery=Group("battery");if(battery.value("available",false))Text(std::to_wstring(battery.value("percent",0))+L"%",{269,16,50,32},12,.75f);
+        QuickTiles(wifi);
+        QuickPageIndicator();
         Slider(226,"volume","audio","volume");Slider(278,"brightness","brightness","sun");
         const auto audio=Group("audio"),brightness=Group("brightness");
         for(int i=0;i<2;++i){const auto& group=i?brightness:audio;const char* list=i?"displays":"outputs";const char* key=i?"display":"output";
@@ -455,6 +537,19 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         StopBluetooth();
         page=std::move(target);picker.clear();scroll=0;settingsFailed=false;
         pressed=focus=-1;pressedTarget.reset();Push("view",page);ReadBluetooth();
+    }
+    void ChangeQuickPage(bool more){
+        moreQuickSettings=more;
+        picker.clear();
+        settingsFailed=false;
+        quickWheelDelta=0;
+        pressed=focus=-1;pressedTarget.reset();
+    }
+    void ScrollQuickPages(int delta){
+        const bool more=delta<0;
+        if(more==moreQuickSettings){quickWheelDelta=0;return;}
+        quickWheelDelta+=delta;
+        if(std::abs(quickWheelDelta)>=WHEEL_DELTA){ChangeQuickPage(more);Render();}
     }
     bool Render(){
         if(!window||closing||!shown||!canvas)return false;
@@ -548,11 +643,24 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         const auto& key=hit.key;
         if(key=="page")ChangePage(hit.value.get<std::string>());
         else if(key=="back")ChangePage({});
+        else if(key=="quick-page")ChangeQuickPage(hit.value.get<bool>());
+        else if(key=="quick-shortcut"){
+            const auto& shortcut=kQuickShortcuts[hit.value.get<std::size_t>()];
+            const auto launch=openWindowsTarget?openWindowsTarget:LaunchWindowsTarget;
+            bool opened=false;
+            if(shortcut.tool){
+                const auto path=SystemToolPath(shortcut.tool);
+                opened=!path.empty()&&launch(window,path.c_str());
+            }
+            if(!opened)opened=launch(window,shortcut.settings);
+            if(opened){Close();return;}
+            settingsFailed=true;
+        }
         else if(key=="picker"){const auto next=hit.value.get<std::string>();picker=picker==next?"":next;pickerScroll=0;}
         else if(key=="settings"){
             const auto target=hit.value.get<std::string>();const auto uri=SettingsUri(target);if(!uri)return;
             const bool noWifi=(target=="wifi"||target=="wifi-more")&&fresh&&!Available("wifi")&&state.value("wifiAdapter",true)==false;
-            const auto launch=openSettings?openSettings:LaunchSettings;
+            const auto launch=openWindowsTarget?openWindowsTarget:LaunchWindowsTarget;
             bool opened=launch(window,noWifi?L"ms-settings:network-status":uri);
             if(!opened&&(target=="wifi"||target=="wifi-more")&&!noWifi)opened=launch(window,L"ms-settings:network-status");
             if(!opened&&target!="home")opened=launch(window,L"ms-settings:");
@@ -573,8 +681,7 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
         material.Detach();canvas.reset();surface.Release();lastFrame={};inputMask={};hits.clear();pending.clear();fresh=haveState;
     }
     bool Show(){
-        settingsFailed=false;
-        if(!window||closing)return false;shown=true;solidFallback=false;en=english.load();page.clear();picker.clear();scroll=0;pressed=focus=-1;fresh=haveState;
+        if(!window||closing)return false;shown=true;solidFallback=false;en=english.load();page.clear();scroll=0;fresh=haveState;ChangeQuickPage(false);
         BindWorker();canvas=std::make_unique<WidgetCanvas>();opacity=1.f;Place();
         if(!Render()){Close();return false;}
         const auto target=window;ShowWindow(target,SW_SHOW);if(closing||!IsWindow(target))return false;SetForegroundWindow(target);
@@ -603,10 +710,29 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
             const auto p=point();const auto hit=self->HitAt(static_cast<float>(p.x),static_cast<float>(p.y));const auto previous=std::exchange(self->pressed,-1);
             if(hit>=0&&hit==previous&&self->pressedTarget){const auto action=self->hits[static_cast<std::size_t>(hit)];if(action.key==self->pressedTarget->key&&action.value==self->pressedTarget->value)self->Activate(action);}self->pressedTarget.reset();return 0;}
         case WM_CAPTURECHANGED:self->dragging.clear();self->pressed=-1;self->pressedTarget.reset();return 0;
-        case WM_MOUSEWHEEL:if(!self->picker.empty()){self->pickerScroll=std::max(0,self->pickerScroll-GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);self->Render();}
-            else if(!self->page.empty()){self->scroll=std::max(0,self->scroll-GET_WHEEL_DELTA_WPARAM(wp)/WHEEL_DELTA);self->focus=-1;self->Render();}return 0;
+        case WM_MOUSEWHEEL: {
+            if(!self->dragging.empty())return 0;
+            const int delta=GET_WHEEL_DELTA_WPARAM(wp);
+            if(!self->picker.empty()){
+                self->pickerScroll=std::max(0,self->pickerScroll-delta/WHEEL_DELTA);
+                self->Render();
+            }else if(!self->page.empty()){
+                self->scroll=std::max(0,self->scroll-delta/WHEEL_DELTA);
+                self->focus=-1;
+                self->Render();
+            }else self->ScrollQuickPages(delta);
+            return 0;
+        }
         case WM_KEYDOWN:
-            if(wp==VK_ESCAPE){if(!self->picker.empty()){self->picker.clear();self->Render();}else if(!self->page.empty()){self->ChangePage({});self->Render();}else self->Close();}
+            if(wp==VK_ESCAPE){
+                if(!self->picker.empty())self->picker.clear();
+                else if(!self->page.empty())self->ChangePage({});
+                else if(self->moreQuickSettings)self->ChangeQuickPage(false);
+                else{self->Close();return 0;}
+                self->Render();
+            }
+            else if((wp==VK_PRIOR||wp==VK_NEXT)&&self->page.empty()&&self->picker.empty()){
+                self->ChangeQuickPage(wp==VK_NEXT);self->Render();}
             else if((wp==VK_TAB||(!self->page.empty()&&(wp==VK_UP||wp==VK_DOWN)))&&!self->hits.empty()){
                 const int count=static_cast<int>(self->hits.size());const bool previous=wp==VK_UP||(wp==VK_TAB&&GetKeyState(VK_SHIFT)<0);
                 for(int i=0;i<count;++i){self->focus=self->focus<0?(previous?count-1:0):(self->focus+(previous?count-1:1))%count;
@@ -647,8 +773,8 @@ struct ControlCenterWindow::Impl : std::enable_shared_from_this<Impl> {
 };
 
 ControlCenterWindow::ControlCenterWindow()=default;
-ControlCenterWindow::ControlCenterWindow(std::shared_ptr<cc::PanelWorker> worker,std::function<bool(HWND,const wchar_t*)> openSettings,std::shared_ptr<cc::PanelWorker> bluetoothWorker)
-    :worker_(std::move(worker)),bluetoothWorker_(std::move(bluetoothWorker)),openSettings_(std::move(openSettings)){}
+ControlCenterWindow::ControlCenterWindow(std::shared_ptr<cc::PanelWorker> worker,std::function<bool(HWND,const wchar_t*)> openWindowsTarget,std::shared_ptr<cc::PanelWorker> bluetoothWorker)
+    :worker_(std::move(worker)),bluetoothWorker_(std::move(bluetoothWorker)),openWindowsTarget_(std::move(openWindowsTarget)){}
 ControlCenterWindow::~ControlCenterWindow(){if(impl_)impl_->Destroy();}
 void ControlCenterWindow::SetEnglish(bool value){english=value;}
 bool ControlCenterWindow::Create(HINSTANCE instance,HWND owner,RECT anchor,Material look,bool show,dock::Edge edge){
@@ -656,7 +782,7 @@ bool ControlCenterWindow::Create(HINSTANCE instance,HWND owner,RECT anchor,Mater
     auto state=std::make_shared<Impl>();state->instance=instance;state->owner=owner;state->anchor=anchor;state->edge=edge;state->look=look;state->worker=worker_?worker_:SharedWorker();
     state->bluetoothWorker=worker_?bluetoothWorker_:SharedBluetoothWorker();
     WNDCLASSEXW wc{sizeof(wc)};wc.hInstance=instance;wc.lpfnWndProc=Impl::Proc;wc.lpszClassName=kClass;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
-    state->openSettings=openSettings_;
+    state->openWindowsTarget=openWindowsTarget_;
     if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
     const auto window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_LAYERED,kClass,english?L"Lume control center":L"Lume 控制中心",WS_POPUP,0,0,1,1,owner,nullptr,instance,state.get());
     if(!window)return false;impl_=state;window_layer::Register(window,window_layer::Kind::ExplicitTool,owner);

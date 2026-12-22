@@ -1349,13 +1349,15 @@ UINT LumeWidgetMenu::ShowLaunchpadAdd(HWND owner, POINT position)
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items);
 }
 
-UINT LumeWidgetMenu::ShowLaunchpadCollection(HWND owner, POINT position, bool dockActions, bool pinned)
+UINT LumeWidgetMenu::ShowLaunchpadCollection(HWND owner, POINT position, bool dockActions, bool pinned, bool canDelete)
 {
     std::vector<MenuItem> items {
-        { L"重命名", 40, MenuKind::Root, MenuIcon::Create },
-        { L"", 0, MenuKind::Root, MenuIcon::None, true },
-        { L"删除收纳", 41, MenuKind::Root, MenuIcon::Close }
+        { L"重命名", 40, MenuKind::Root, MenuIcon::Create }
     };
+    if (canDelete) {
+        items.push_back({ L"", 0, MenuKind::Root, MenuIcon::None, true });
+        items.push_back({ L"删除收纳", 41, MenuKind::Root, MenuIcon::Close });
+    }
     if (dockActions) items.insert(items.begin(), {pinned ? L"从 Dock 移除" : L"添加到 Dock", pinned ? 45u : 44u,
         MenuKind::Root, MenuIcon::Pin});
     return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items);

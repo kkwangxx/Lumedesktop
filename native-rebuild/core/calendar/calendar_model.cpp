@@ -22,6 +22,7 @@ Date CalendarModel::SummaryDate() const noexcept {
 }
 
 void CalendarModel::Refresh() noexcept {
+    ClearDateHighlight();
     grid_ = MonthGrid(browseAnchor_.year, browseAnchor_.month, today_, WeekStartsOn(theme_));
     if (theme_ != Theme::Island && !IsSquare(theme_) && !SameMonth(selected_, browseAnchor_)) {
         selected_ = SameMonth(browseAnchor_, today_) ? today_ :
@@ -47,10 +48,24 @@ bool CalendarModel::SelectDate(Date date) noexcept {
     for (const auto& cell : grid_) {
         if (cell.selectable && cell.date == date) {
             selected_ = date;
+            ClearDateHighlight();
             return true;
         }
     }
     return false;
+}
+
+bool CalendarModel::ToggleDateHighlight(Date date) noexcept {
+    const bool highlighted = IsDateHighlighted(date);
+    if (!SelectDate(date)) return false;
+    dateHighlighted_ = !highlighted;
+    return true;
+}
+
+bool CalendarModel::ClearDateHighlight() noexcept {
+    const bool highlighted = dateHighlighted_;
+    dateHighlighted_ = false;
+    return highlighted;
 }
 
 bool CalendarModel::MoveSelection(int offset) noexcept {
@@ -70,6 +85,7 @@ bool CalendarModel::MoveSelection(int offset) noexcept {
     const int next = std::clamp(selected + offset, first, last);
     if (next == selected) return false;
     selected_ = grid_[static_cast<std::size_t>(next)].date;
+    ClearDateHighlight();
     return true;
 }
 

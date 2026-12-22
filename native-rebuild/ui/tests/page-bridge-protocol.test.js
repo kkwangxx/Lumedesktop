@@ -109,7 +109,7 @@ test('settings page controls use the host ranges', () => {
   const host = Object.fromEntries(numeric.map(({prefix, min, max}) => [prefix, [min, max]]));
   const found = [];
   const expect = (where, prefix, min, max) => found.push({where, prefix, actual: [Number(min), Number(max)]});
-  const dock = read('dock.js'), organizer = read('organizer.js');
+  const dock = read('dock.js');
   const dockKey = {'dock-animation-duration':'animationDuration','dock-icon-scale': 'iconScale', 'dock-bottom-offset': 'bottomOffset', 'dock-icon-spacing': 'iconSpacing',
     'dock-position-offset': 'positionOffset', 'dock-reflection-ratio': 'reflectionRatio', 'dock-reflection-transparency': 'reflectionTransparency',
     'dock-launchpad-scale': 'launchpadScale', 'dock-launchpad-icon-scale': 'launchpadIconScale'};
@@ -121,12 +121,6 @@ test('settings page controls use the host ranges', () => {
     if (host[`v1|dock|${m[1]}|`]) expect(`dock.js state ${m[1]}`, `v1|dock|${m[1]}|`, m[2], m[3]);
   const spacing = dock.match(/dockIconSpacings=Array\.from\(\{length:(\d+)\},\(_,index\)=>(\d+)\+index\)/);
   expect('dock.js spacing list', 'v1|dock|iconSpacing|', spacing[2], Number(spacing[2]) + Number(spacing[1]) - 1);
-  for (const [id,key,label] of [['organizer-icon-scale','iconScale','icon scale'],
-    ['organizer-icon-spacing','iconSpacing','icon spacing']]) {
-    const range=organizer.match(new RegExp(`ettingsRange\\((?:root,)?'${id}',[^]*?\\?\\?\\d+,(\\d+),(\\d+),`));
-    assert.ok(range,`organizer.js declares ${label} range`);
-    expect(`organizer.js ${label}`, `v1|organizer|${key}|`, range[1], range[2]);
-  }
-  assert.ok(found.length >= 19, `controls found: ${found.length}`);
+  assert.ok(found.length >= 17, `controls found: ${found.length}`);
   for (const {where, prefix, actual} of found) assert.deepEqual(actual, host[prefix], `${where} (${prefix})`);
 });

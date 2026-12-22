@@ -2,6 +2,7 @@
 // isolated desktop. No input-desktop switch or running Lume is involved.
 #include "platform/windows/dock/dock_window.h"
 #include "platform/windows/dock/dock_sources.h"
+#include "platform/windows/dock/dock_animation_targets.h"
 #include "platform/windows/dock/dock_desktop_layer.h"
 #include "platform/windows/widget_ui/desktop_level.h"
 #include <objbase.h>
@@ -17,11 +18,21 @@ using lume::dock::Item;
 using lume::dock::Kind;
 namespace {
 char* checkpoint=nullptr;
+constexpr wchar_t WeChatMainFixture[] = L"Lume.Dock.Probe.WeChatMain";
+constexpr wchar_t WeChatAnimationMessage[] = L"Lume.Dock.Probe.WeChatAnimationMessage";
 void Check(bool ok, const char* why) {
     if(checkpoint)strncpy_s(checkpoint,512,why,_TRUNCATE);
     if (!ok) { std::fprintf(stderr, "FAIL: %s (Win32=%lu)\n", why, GetLastError()); std::fflush(stderr); std::exit(1); }
 }
 LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM w, LPARAM l) {
+    if (GetPropW(window, WeChatMainFixture)) {
+        if (message == dock_animation::ActivatedMessage() || (message == WM_SYSCOMMAND && (w & 0xfff0) == SC_RESTORE))
+            SetPropW(window, WeChatAnimationMessage, reinterpret_cast<HANDLE>(1));
+        if (message == WM_CLOSE) {
+            ShowWindow(window, SW_HIDE);
+            return 0;
+        }
+    }
     if (message == WM_APP + 1 || message == WM_CLOSE) { DestroyWindow(window); PostQuitMessage(0); return 0; }
     return DefWindowProcW(window, message, w, l);
 }
@@ -118,17 +129,26 @@ void ChatAppsScenario() {
             if (key == dock_sources::PathKey(weixinPath)) weixinMain = reinterpret_cast<HWND>(app.frontWindow);
             if (key == dock_sources::PathKey(qqPath)) qqMain = reinterpret_cast<HWND>(app.frontWindow);
         }
-        wchar_t title[32]{};
-        GetWindowTextW(weixinMain, title, ARRAYSIZE(title));
         const auto search = FindWindowW(L"LumeProbeChatSearch", nullptr);
-        return wcscmp(title, L"微信") == 0 && IsWindowVisible(search) && IsWindowVisible(qqMain);
+        return GetPropW(weixinMain, WeChatMainFixture) && IsWindowVisible(search) && IsWindowVisible(qqMain);
     }), "tray-hidden WeChat main and visible owned QQ tool window are enumerated");
     Check(!IsWindowVisible(weixinMain) && GetWindow(qqMain, GW_OWNER) &&
           (GetWindowLongPtrW(qqMain, GWL_EXSTYLE) & WS_EX_TOOLWINDOW), "fixture uses the observed native window styles");
     Check(dock_sources::ProgramWindowsFor(weixinPath).size() == 2,
-          "same-title no-activate WeChat helper is excluded while ordinary search is listed");
-    Check(dock_sources::ActivateProgram(weixinPath) && IsWindowVisible(weixinMain),
+          "same-title WeChat helper windows are excluded while ordinary search is listed");
+    Check(dock_sources::ActivateProgram(weixinPath, true) && WaitFor([&] { return IsWindowVisible(weixinMain); }),
           "WeChat click shows the same hidden conversation window even with a search window visible");
+    ShowWindowAsync(weixinMain, SW_SHOWMINNOACTIVE);
+    Check(WaitFor([&] { return IsIconic(weixinMain); }), "minimize the WeChat conversation fixture");
+    Check(dock_sources::ActivateProgram(weixinPath, true) && WaitFor([&] {
+        RECT rect{};
+        return !IsIconic(weixinMain) && IsWindowVisible(weixinMain) && GetWindowRect(weixinMain, &rect) &&
+            rect.right - rect.left == 800 && rect.bottom - rect.top == 600;
+    }), "restore the same minimized WeChat conversation window and its normal geometry");
+    Check(!GetPropW(weixinMain, WeChatAnimationMessage), "WeChat restore avoids synthetic animation and restore messages");
+    Check(PostMessageW(weixinMain, WM_SYSCOMMAND, SC_CLOSE, 0) &&
+          WaitFor([&] { return IsWindow(weixinMain) && !IsWindowVisible(weixinMain); }),
+          "the restored WeChat conversation can close back to the tray");
     ShowWindow(qqMain, SW_HIDE);
     Check(dock_sources::ActivateProgram(dock_sources::ShortcutTarget(launcherPath)) && IsWindowVisible(qqMain),
           "QQ's launcher shortcut restores its existing owned panel");
@@ -702,8 +722,10 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring_view mode = argc > 1 ? argv[1] : L"";
     if (mode == L"--application" || mode == L"--weixin" || mode == L"--qq") {
         if (mode == L"--weixin") {
-            Window(L"Qt51514QWindowIcon", {0, 0, 800, 600}, WS_OVERLAPPEDWINDOW, nullptr, 0, L"微信");
+            const auto main = Window(L"Qt51514QWindowIcon", {0, 0, 800, 600}, WS_OVERLAPPEDWINDOW, nullptr, 0, L"微信");
+            Check(SetPropW(main, WeChatMainFixture, reinterpret_cast<HANDLE>(1)), "mark the WeChat conversation fixture");
             Window(L"Qt51514QWindowIcon", {0, 0, 10, 10}, WS_POPUP, nullptr, WS_EX_NOACTIVATE, L"微信");
+            Window(L"Qt51514QWindowIcon", {0, 0, 160, 190}, WS_OVERLAPPEDWINDOW | WS_VISIBLE, nullptr, 0, L"微信");
             Window(L"LumeProbeChatSearch", {0, 0, 500, 400}, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
         } else if (mode == L"--qq") {
             const auto owner = Window(L"LumeProbeQQOwner", {0, 0, 14, 14});

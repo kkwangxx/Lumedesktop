@@ -51,6 +51,7 @@ bool NativeCalendarWindow::Configure(const calendar::Preferences& prefs,bool pre
     if(!calendar::ValidPreferences(prefs))return false;
     const auto old=preferences_;const auto priorBounds=confirmedBounds_;const bool themeChanged=old.theme!=prefs.theme;
     preferences_=prefs;model_.SetTheme(prefs.theme);
+    if(old.boardView!=prefs.boardView)model_.ClearDateHighlight();
     if(themeChanged){islandWheelDelta_=0;view_.focus=-1;view_.hover=-1;}
     if(!AgendaPane()){view_.agendaOpen=false;view_.agendaFocus=-1;}
     if(window_) {
@@ -293,6 +294,7 @@ void NativeCalendarWindow::TogglePicker() {
     dayTooltip_.Hide();
     if(suppressPickerClick_){suppressPickerClick_=false;return;}
     if(picker_.IsOpen()){picker_.Close();return;}
+    model_.ClearDateHighlight();
     view_.focus=1;view_.keyboardFocus=false;SetFocus(window_);
     RECT bounds{};GetWindowRect(window_,&bounds);auto r=layout_.picker;r.x=static_cast<float>(bounds.left)+r.x*dpi_/96;r.y=static_cast<float>(bounds.top)+r.y*dpi_/96;
     picker_.SetOpaque(layout_.picker.Bottom()>static_cast<float>(bounds.bottom-bounds.top)*96/dpi_);
@@ -336,11 +338,25 @@ void NativeCalendarWindow::Activate(CalendarHit hit) {
     picker_.Close();
     if(hit.kind==CalendarHitKind::Previous){model_.StepMonth(-1);view_.focus=0;}
     if(hit.kind==CalendarHitKind::Next){model_.StepMonth(1);view_.focus=2;}
-    if(hit.kind==CalendarHitKind::Day&&hit.day>=0) {const auto day=model_.Grid()[static_cast<std::size_t>(hit.day)];if(day.selectable){model_.SelectDate(day.date);view_.focus=hit.day+3;view_.agendaScroll=0;view_.boardDayScroll=0;view_.boardScroll=-1;}}
+    if(hit.kind==CalendarHitKind::Day&&hit.day>=0) {
+        const auto day=model_.Grid()[static_cast<std::size_t>(hit.day)];
+        const bool changed=day.date!=model_.Selected();
+        if(day.selectable&&model_.ToggleDateHighlight(day.date)){
+            view_.focus=hit.day+3;
+            if(changed){view_.agendaScroll=0;view_.boardDayScroll=0;view_.boardScroll=-1;}
+        }
+    }
     view_.keyboardFocus=false;SetFocus(window_);Paint();
 }
 void NativeCalendarWindow::Key(UINT key) {
-    if(key==VK_ESCAPE){if(picker_.IsOpen())picker_.Close(true);else if(view_.agendaOpen)ToggleAgenda();return;}
+    if(key==VK_ESCAPE){
+        const bool redraw=model_.ClearDateHighlight()||view_.keyboardFocus;
+        view_.keyboardFocus=false;
+        if(picker_.IsOpen())picker_.Close(true);
+        else if(view_.agendaOpen)ToggleAgenda();
+        else if(redraw)Paint();
+        return;
+    }
     view_.keyboardFocus=true;
     const bool island=preferences_.theme==calendar::Theme::Island;
     const auto visibleDate=[&](int index){
@@ -381,7 +397,7 @@ void NativeCalendarWindow::Key(UINT key) {
         if(view_.focus==0){Activate({CalendarHitKind::Previous,-1});view_.keyboardFocus=true;Paint();return;}
         if(view_.focus==1){TogglePicker();return;}
         if(view_.focus==2){Activate({CalendarHitKind::Next,-1});view_.keyboardFocus=true;Paint();return;}
-        if(view_.focus>=3&&view_.focus<45){const auto day=model_.Grid()[static_cast<std::size_t>(view_.focus-3)];if(visibleDate(view_.focus-3)){model_.SelectDate(day.date);view_.agendaScroll=0;}Paint();return;}
+        if(view_.focus>=3&&view_.focus<45){const auto day=model_.Grid()[static_cast<std::size_t>(view_.focus-3)];if(visibleDate(view_.focus-3)){model_.ToggleDateHighlight(day.date);view_.agendaScroll=0;}Paint();return;}
     }
     const int delta=key==VK_LEFT?-1:key==VK_RIGHT?1:key==VK_UP?-7:key==VK_DOWN?7:0;
     if(!delta||view_.focus<3||view_.focus>=45)return;
@@ -493,7 +509,11 @@ LRESULT CALLBACK NativeCalendarWindow::WindowProc(HWND w,UINT message,WPARAM wp,
         self->dayTooltip_.Hide();
         self->UpdateMaterial();
         if(self->menuOpen_)return 0;
-        if(self->AgendaClick(static_cast<float>(GET_X_LPARAM(lp))*96/self->dpi_,static_cast<float>(GET_Y_LPARAM(lp))*96/self->dpi_))return 0;
+        const auto alive=self->alive_;
+        if(self->AgendaClick(static_cast<float>(GET_X_LPARAM(lp))*96/self->dpi_,static_cast<float>(GET_Y_LPARAM(lp))*96/self->dpi_)){
+            if(*alive&&self->model_.ClearDateHighlight())self->Paint();
+            return 0;
+        }
         auto hit=self->HitTest(static_cast<float>(GET_X_LPARAM(lp))*96/self->dpi_,static_cast<float>(GET_Y_LPARAM(lp))*96/self->dpi_);
         self->view_.pressedNavigation=hit.kind==CalendarHitKind::Previous?0:hit.kind==CalendarHitKind::Next?2:-1;
         if(hit.kind==CalendarHitKind::Day&&(self->picker_.IsOpen()||GetTickCount64()<self->closedPickerClickUntil_)){
@@ -508,8 +528,11 @@ LRESULT CALLBACK NativeCalendarWindow::WindowProc(HWND w,UINT message,WPARAM wp,
             return 0;
         }
         if(hit.kind!=CalendarHitKind::Blank){self->Activate(hit);return 0;}
+        const bool redraw=self->model_.ClearDateHighlight()||self->view_.keyboardFocus;
+        self->view_.keyboardFocus=false;
         self->picker_.Close();
         if(self->preferences_.theme==calendar::Theme::Island)self->suppressPickerClick_=false;
+        if(redraw)self->Paint();
         if(!self->preferences_.locked){POINT point{};GetCursorPos(&point);self->BeginMove(point);}
         return 0;
     }
@@ -605,7 +628,12 @@ LRESULT CALLBACK NativeCalendarWindow::WindowProc(HWND w,UINT message,WPARAM wp,
             return 0;
         }
         if(self->view_.agendaOpen){self->AgendaScroll(-static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA*48);return 0;}break;
-    case WM_KILLFOCUS:self->view_.pressedNavigation=-1;self->view_.keyboardFocus=false;if(reinterpret_cast<HWND>(wp)!=self->picker_.Handle())self->picker_.Close();self->Paint();return 0;
+    case WM_KILLFOCUS:
+        self->view_.pressedNavigation=-1;
+        self->view_.keyboardFocus=false;
+        self->model_.ClearDateHighlight();
+        if(reinterpret_cast<HWND>(wp)!=self->picker_.Handle())self->picker_.Close();
+        self->Paint();return 0;
     case WM_CONTEXTMENU:{POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};if(p.x==-1&&p.y==-1)GetCursorPos(&p);self->ShowMenu(p);return 0;}
     case WM_CLOSE:self->Dispatch({calendar::ActionType::Enable,0});return 0;
     case WM_NCDESTROY:

@@ -303,6 +303,25 @@ struct DesktopApplication::State {
         dock(instance,[this]{auto value=this->options.dock;value.verification=this->options.verification;
                 value.animationScope=AnimationScope(this->options);
                 value.managerWindow=[this]{return window.Handle();};
+                value.organizerCollections=[this]{
+                    std::vector<lume::dock::Collection> result;
+                    for(const auto& collection:organizer.Snapshot().collections){
+                        const bool custom=collection.desktopRole==organizer::DesktopRole::None&&
+                            collection.id!=organizer::DefaultCollectionId;
+                        if(collection.items.empty()&&(!custom||!collection.enabled))continue;
+                        auto& group=result.emplace_back();
+                        group.id=collection.id;
+                        group.title=collection.title;
+                        group.paths.reserve(collection.items.size());
+                        for(const auto& item:collection.items)group.paths.push_back(item.path);
+                    }
+                    return result;
+                };
+                value.addOrganizerPaths=[this](auto id,const auto& paths){return organizer.AddPaths(id,paths);};
+                value.arrangeOrganizerPaths=[this](auto id,const auto& paths){return organizer.ArrangeCollection(id,paths);};
+                value.renameOrganizerCollection=[this](auto id,auto title){return organizer.RenameCollection(id,title);};
+                value.removeOrganizerPath=[this](auto id,auto path){return organizer.RemoveCollectionPath(id,path);};
+                value.deleteOrganizerCollection=[this](auto id){return organizer.DeleteCollection(id);};
                 if(!value.nowPlaying)value.nowPlaying=[this]{return NowPlayingCover();};return value;}(),
             Notifier(ManagerPage::Dock),
             [this]{Open(ManagerPage::Home);},[this]{Open(ManagerPage::Dock);},[this]{return visible;}),
@@ -325,6 +344,8 @@ struct DesktopApplication::State {
                 [this]{todos->RefreshTime();},[this](const std::string& id){return !exiting&&calendar->OpenTodo(id);},
                 [this]{ReminderStatus();Wake();},
                 this->options.verification ? this->options.verificationReminderAllowed : std::function<bool()>{},{},{}}) {
+        if(!this->options.verification)
+            organizer.SetLaunchpadOpener([this](HWND entry){if(!exiting)dock.OpenLaunchpadSearch(entry);});
         todos->SetChanged([this]{
             if(exiting)return;
             calendar.ForEach([](CalendarSession& session){session.RefreshTodos();});todayTodo.Refresh();

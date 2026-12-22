@@ -1,5 +1,6 @@
 #include "platform/windows/dock/dock_sources.h"
 #include "platform/windows/dock/dock_animation_targets.h"
+#include "platform/windows/dock/dock_wechat.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/organizer/organizer_drop_target.h"
 #include "platform/windows/organizer/organizer_text.h"
@@ -121,9 +122,17 @@ ChatWindow ChatMainWindow(HWND window, std::wstring_view className) {
     return ChatWindow::None;
 }
 bool ChatMainProcess(ChatWindow chat, const wchar_t* executable) {
-    if (chat == ChatWindow::WeChat)
-        return _wcsicmp(executable, L"Weixin.exe") == 0 || _wcsicmp(executable, L"WeChat.exe") == 0;
+    if (chat == ChatWindow::WeChat) return dock_wechat::IsExecutable(executable);
     return chat == ChatWindow::QQ && _wcsicmp(executable, L"QQ.exe") == 0;
+}
+bool WeChatConversationWindow(HWND window) {
+    // Qt uses the same title and class for small auxiliary surfaces. Compare
+    // the normal placement because minimized windows have an icon-size rect.
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (!GetWindowPlacement(window, &placement)) return false;
+    const auto& bounds = placement.rcNormalPosition;
+    return bounds.right - bounds.left >= 300 && bounds.bottom - bounds.top >= 240;
 }
 using Microsoft::WRL::ComPtr;
 struct Window { HWND handle; std::string key, target, name; bool explorer, chatMain; };
@@ -209,6 +218,7 @@ std::vector<Window> Windows() {
         if (process.empty()) return TRUE;
         const auto executable = std::filesystem::path(process).filename();
         const bool chatMain = ChatMainProcess(chat, executable.c_str());
+        if (chatMain && chat == ChatWindow::WeChat && !WeChatConversationWindow(window)) return TRUE;
         if (!taskbar && !chatMain) return TRUE;
         const bool hosted = _wcsicmp(executable.c_str(), L"ApplicationFrameHost.exe") == 0;
         const auto image = hosted ? HostedSettings(window, pid) : process;
@@ -261,6 +271,30 @@ std::vector<std::string> DesktopPaths() {
             if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)))
                 continue;
             if (const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(path))) paths.push_back(*normalized);
+        }
+    }
+    return paths;
+}
+
+std::vector<std::string> InstalledAppPaths() {
+    std::vector<std::string> paths;
+    std::set<std::string> names;
+    for (const auto& folder : {KnownFolder(FOLDERID_Programs), KnownFolder(FOLDERID_CommonPrograms)}) {
+        if (folder.empty()) continue;
+        std::error_code error;
+        for (std::filesystem::recursive_directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied, error), end;
+             !error && it != end; it.increment(error)) {
+            const auto& path = it->path();
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes & FILE_ATTRIBUTE_REPARSE_POINT) it.disable_recursion_pending();
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM))) {
+                it.disable_recursion_pending();
+                continue;
+            }
+            if ((attributes & FILE_ATTRIBUTE_DIRECTORY) || !EndsWithLnk(path.native())) continue;
+            const auto normalized = organizer::NormalizeLocalPath(OrganizerUtf8(path.native()));
+            if (normalized && names.insert(SearchKey(OrganizerUtf8(path.filename().native()))).second)
+                paths.push_back(*normalized);
         }
     }
     return paths;
@@ -370,6 +404,22 @@ std::vector<dock::ProgramWindow> ProgramWindows() { return ProgramWindowsFor({})
 
 namespace {
 bool BringForward(HWND window, bool animateActivation = false, bool preferMain = false);
+bool ActivateWeChat(HWND window, bool toggle) {
+    // WeChat owns its Qt window state. Queue a single native show operation
+    // without running its window procedure or joining its input queue here.
+    if (!IsWindow(window)) return false;
+    if (IsIconic(window)) return ShowWindowAsync(window, SW_RESTORE) != FALSE;
+    if (IsWindowVisible(window)) {
+        if (GetForegroundWindow() == window) return !toggle || ShowWindowAsync(window, SW_MINIMIZE) != FALSE;
+        if (SetForegroundWindow(window)) return true;
+    }
+    return ShowWindowAsync(window, SW_SHOW) != FALSE;
+}
+bool IsWeChatWindow(HWND window) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    return pid && dock_wechat::IsExecutable(ImagePath(pid));
+}
 bool MinimizeFromDock(HWND window, bool animate) {
     // A foreign-thread ShowWindow can minimize without a transition on the window's GUI thread.
     if (animate && PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0)) return true;
@@ -384,11 +434,13 @@ bool ActivateSingleWindow(HWND window, bool animateActivation, bool preferMain =
 }
 bool FocusWindow(std::uint64_t handle) {
     const auto window = reinterpret_cast<HWND>(handle);
-    return IsWindow(window) && BringForward(window);
+    if (!IsWindow(window)) return false;
+    return IsWeChatWindow(window) ? ActivateWeChat(window, false) : BringForward(window);
 }
 
 bool ActivateWindow(std::uint64_t handle, bool animateActivation) {
-    return ActivateSingleWindow(reinterpret_cast<HWND>(handle), animateActivation);
+    const auto window = reinterpret_cast<HWND>(handle);
+    return IsWeChatWindow(window) ? ActivateWeChat(window, true) : ActivateSingleWindow(window, animateActivation);
 }
 
 namespace {
@@ -432,16 +484,22 @@ bool BringForward(HWND window, bool animateActivation, bool preferMain) {
 
 bool ActivateProgram(const std::string& executable, bool animateActivation) {
     const auto key = PathKey(executable);
+    const bool wechat = dock_wechat::IsExecutable(OrganizerWide(key));
     std::vector<HWND> mine;
     for (const auto& window : Windows()) {
         if (window.key != key || !IsWindow(window.handle)) continue;
         if (window.chatMain) {
-            ActivateSingleWindow(window.handle, animateActivation, true);
+            if (wechat) ActivateWeChat(window.handle, true);
+            else ActivateSingleWindow(window.handle, animateActivation, true);
             return true;
         }
         mine.push_back(window.handle);
     }
     if (mine.empty()) return false;
+    if (wechat) {
+        ActivateWeChat(mine.front(), true);
+        return true;
+    }
     const HWND foreground = GetForegroundWindow();
     const auto current = std::find(mine.begin(), mine.end(), foreground);
     HWND target = mine.front();

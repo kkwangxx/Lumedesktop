@@ -1119,7 +1119,6 @@
   color: var(--ui-text);
 }
 
-/* The shared app clip owns the window corners in both themes. */
 :root[data-ui-theme="light-blue"] .settings--sidebar .settings-body .settings-reset-card .reset,
 :root[data-ui-theme="light-blue"] .island-appearance__head > .island-appearance__reset {
   border-color: #c9c9ce;
