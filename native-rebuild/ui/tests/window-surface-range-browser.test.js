@@ -11,8 +11,7 @@ function nativeFixture({theme}) {
   const listeners=new Set();
   const emit=data=>listeners.forEach(listener=>listener({data}));
   const settings={version:1,type:'app-settings-state',revision:1,language:'zh-CN',uiTheme:theme,
-    interfaceScale:68,performanceSettings:{fullscreenBehavior:'pause',focusBehavior:'ignore',batteryBehavior:'ignore',powerSaverBehavior:'ignore',remoteDesktopBehavior:'pause',restartAfterLockScreen:false,displayPausePolicy:'per-display',algorithm:'grid'},autostart:false,busy:false,error:'',
-    update:{status:'idle',version:'',progress:0}};
+    interfaceScale:68,gamePrograms:[],dataDirectory:'',autostart:false,busy:false,error:''};
   const dock={version:1,type:'dock-state',enabled:true,running:true,material:'liquid-glass',
     reflection:true,reflectionRatio:100,reflectionTransparency:42,systemTray:false,
     iconScale:95,position:50,positionMode:'left',positionOffset:0,bottomOffset:0,iconSpacing:16,
@@ -41,7 +40,7 @@ test('production pages fill square corners and keep native slider fill at every 
       const page=await harness.browser.newPage({viewport:{width:1536,height:864},reducedMotion:'no-preference'});
       const errors=[];page.on('pageerror',error=>errors.push(error.message));
       await page.addInitScript(nativeFixture,{theme});await page.goto(harness.origin);
-      assert.equal(await page.evaluate(()=>document.documentElement.dataset.uiTheme),'dark-violet');
+      await page.waitForFunction(expected => document.documentElement.dataset.uiTheme === expected,theme);
       await page.evaluate(()=>document.fonts.ready);
       for(const route of ['home','applicationSettings','dock']) {
         if(route!=='home')await page.evaluate(route=>surfaceFixture.emit({version:1,type:'navigate',page:route,
@@ -79,7 +78,7 @@ test('production pages fill square corners and keep native slider fill at every 
           const selector=route==='dock'?'#dock-icon-scale':'#application-interface-scale';
           const r=await page.locator(selector).boundingBox(),x=Math.round(r.x+r.width*.9),y=Math.round(r.y+r.height/2);
           const image=PNG.sync.read(buffer),offset=(y*image.width+x)*4;
-          const rgb=[...image.data.subarray(offset,offset+3)],expected=[72,72,78];
+          const rgb=[...image.data.subarray(offset,offset+3)],expected=theme==='light-blue'?[209,209,215]:[72,72,78];
           assert.ok(rgb.every((value,index)=>Math.abs(value-expected[index])<=3),
             `${theme}/${route}: the unfilled track must be solid gray rather than the page surface; got ${rgb}`);
           entry.unfilledTrack=rgb;
