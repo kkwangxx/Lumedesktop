@@ -702,6 +702,7 @@ struct OrganizerSession::Impl {
             auto* e=reinterpret_cast<Entry*>(GetPropW(hwnd,L"LumeOrganizerEditor"));
             if(!e)return DefWindowProcW(hwnd,message,w,l);
             const auto original=e->editorProcedure;
+            if(message==WidgetThemeChangedMessage||message==WM_THEMECHANGED||message==WM_SETTINGCHANGE)e->RequestEditorPaint();
             if(message==PresentEditorMessage){e->editorPaintPending=false;e->PresentEditor();return 0;}
             if(message==WM_TIMER&&w==EditorCaretTimer){e->editorCaretVisible=!e->editorCaretVisible;e->RequestEditorPaint();return 0;}
             if(message==WM_PAINT){PAINTSTRUCT paint{};BeginPaint(hwnd,&paint);EndPaint(hwnd,&paint);e->RequestEditorPaint();return 0;}

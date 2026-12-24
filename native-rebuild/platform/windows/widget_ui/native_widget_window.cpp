@@ -338,7 +338,8 @@ struct NativeWidgetWindow::State {
             return 0;
         }
         if(message==WM_SETTINGCHANGE&&w==SPI_SETWORKAREA)s->WorkAreaChanged();
-        if((message==WM_THEMECHANGED||message==WM_SETTINGCHANGE)&&!s->stopping&&IsWindowVisible(hwnd))s->Paint();
+        if((message==WidgetThemeChangedMessage||message==WM_THEMECHANGED||message==WM_SETTINGCHANGE)&&
+            !s->stopping&&IsWindowVisible(hwnd))s->Paint();
         if(!s->stopping&&s->ports.event){
             // Shell drag-image queries are registered messages, outside the
             // ordinary input-message switch below. Let the source supply its icon.

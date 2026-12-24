@@ -2304,6 +2304,14 @@ struct LaunchpadWindow::Impl {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
         }
         if (!self) return DefWindowProcW(hwnd, message, w, l);
+        if (message == WidgetThemeChangedMessage || message == WM_SETTINGCHANGE || message == WM_THEMECHANGED) {
+            const bool light = WidgetLightTheme();
+            if (light != self->lightTheme) {
+                self->lightTheme = light;
+                if (self->search) self->PresentSearch();
+                if (self->visible) self->Paint();
+            }
+        }
         switch (message) {
         case WM_CANCELMODE:
             if(window_layer::Suppressed(hwnd)) {
@@ -2620,16 +2628,6 @@ struct LaunchpadWindow::Impl {
             if (self->visible) { self->Hide(); self->Finish(); }
             return 0;
         case WM_CLOSE: self->Hide(); return 0;
-        case WM_SETTINGCHANGE:
-        case WM_THEMECHANGED: {
-            const bool light = WidgetLightTheme();
-            if (light != self->lightTheme) {
-                self->lightTheme = light;
-                if (self->search) self->PresentSearch();
-                if (self->visible) self->Paint();
-            }
-            break;
-        }
         case LumeMaterialStatusChangedMessage:
             if (self->visible && self->Full()) self->Paint();
             return 0;

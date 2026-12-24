@@ -35,6 +35,7 @@
 #include "platform/windows/reminder/local_reminder_runtime.h"
 #include "platform/windows/shell_activation.h"
 #include "platform/windows/widget_ui/desktop_level.h"
+#include "platform/windows/widget_ui/windows_theme.h"
 #include "platform/windows/widget_ui/LumeWidgetPositionEditor.h"
 #include "apps/shell/picker_graphics.h"
 #include "apps/shell/widget_instances.h"
@@ -335,7 +336,7 @@ struct DesktopApplication::State {
                     SetGamePreferences(settings);
                 }
                 Post(message);
-                if(!exiting){ApplyLanguage();Wake();}
+                if(!exiting){ApplyAppearance();Wake();}
             }),
         appInstance(instance),
         musicDesktop(instance,DesktopMusicOptions(),
@@ -541,8 +542,10 @@ struct DesktopApplication::State {
     std::function<void(const std::wstring&,bool)> Notifier(std::optional<ManagerPage> page={}){
         return [this,page](const std::wstring& message,bool attention){Post(message);if(attention&&page)Open(*page);Wake();};
     }
-    void ApplyLanguage() {
-        const bool english=applicationSettings.Preferences().language=="en";
+    void ApplyAppearance() {
+        const auto preferences=applicationSettings.Preferences();
+        SetWidgetLightTheme(preferences.uiTheme=="light-blue");
+        const bool english=preferences.language=="en";
         TodoSheetWindow::SetEnglish(english);
         ControlCenterWindow::SetEnglish(english);
     }
@@ -728,7 +731,7 @@ struct DesktopApplication::State {
                 " visible="+std::to_string(IsWindowVisible(window)!=FALSE));
         };
         lifecycle.Restore();
-        ApplyLanguage();
+        ApplyAppearance();
         reminders.UpdateAppearance(Appearance());remindersStarted=true;reminders.Start();
         // Restack desktop widgets when Explorer replaces the desktop host after
         // they were shown (late desktop at boot, wallpaper WorkerW, Explorer restart).

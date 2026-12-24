@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 namespace lume::platform::windows {
 
@@ -29,7 +30,21 @@ inline std::uint32_t ThemeRegistryValue(const wchar_t* name, std::uint32_t fallb
     return value;
 }
 
+inline thread_local std::optional<bool> widgetLightTheme;
+inline const UINT WidgetThemeChangedMessage = RegisterWindowMessageW(L"Lume.NativeWidgetThemeChanged.v1");
+
+inline void SetWidgetLightTheme(bool light) {
+    if (widgetLightTheme == light) return;
+    widgetLightTheme = light;
+    if (!WidgetThemeChangedMessage) return;
+    EnumThreadWindows(GetCurrentThreadId(), [](HWND window, LPARAM) -> BOOL {
+        PostMessageW(window, WidgetThemeChangedMessage, 0, 0);
+        return TRUE;
+    }, 0);
+}
+
 inline bool WidgetLightTheme() {
+    if (widgetLightTheme.has_value()) return *widgetLightTheme;
     return ThemeRegistryValue(L"AppsUseLightTheme", ThemeRegistryValue(L"SystemUsesLightTheme", 0)) != 0;
 }
 
