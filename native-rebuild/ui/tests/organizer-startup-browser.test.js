@@ -17,7 +17,10 @@ test('真实 Edge：收纳开关即时反馈、等待状态、失败回滚与关
       const fixture=await createFixturePage(harness,viewport);
       const {page}=fixture;
       try {
-        await page.evaluate(()=>{componentFixture.prepare('organizer');componentFixture.navigate('organizer');});
+        assert.equal(await page.locator('.desktop-home [data-open="organizer"]').count(),0);
+        await page.evaluate(()=>{componentFixture.prepare('organizer');componentFixture.navigate('dock');});
+        await page.locator('[data-settings-scope="dock"] [data-tab="settings"]').click();
+        await page.locator('[data-open="organizer"]').click();
         const toggle=page.locator('[data-action="organizer-toggle"]');
         const label=page.locator('[data-organizer-pending]');
         for(const {enabled,fail} of [{enabled:true,fail:true},{enabled:true,fail:false},{enabled:false,fail:false}]) {
