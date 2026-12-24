@@ -271,6 +271,7 @@ struct LaunchpadWindow::Impl {
     struct ItemMotion {
         DockSpring x, y, scale{1, 0};
         bool placed = false;
+        float labelWidth = 0;
     };
     HINSTANCE instance;
     LaunchpadPorts ports;
@@ -1566,6 +1567,7 @@ struct LaunchpadWindow::Impl {
         }
         if (floating || (renaming && renameTile && entry.collection && entry.collectionId == renameId)) return;
         const auto label = FitText(*canvas, OrganizerWide(entry.name), (cell.width - 16) * s, LabelSize * s);
+        m.labelWidth = canvas->MeasureText(label, LabelSize * s) / s;
         canvas->Text(label, MapCollectionRect({x + 4, top + icon + 6, cell.width - 8, LabelHeight}), LabelSize * s,
                      Ink(), .95f * alpha, false, WidgetTextAlign::Center);
     }
@@ -2281,9 +2283,8 @@ struct LaunchpadWindow::Impl {
         const auto cell = Cell(layout, hit.index);
         const float icon = IconSide(cell);
         const float top = cell.y + (cell.height - icon - LabelHeight - 6) / 2;
-        const auto& entry = entries[static_cast<std::size_t>(hit.index)];
-        const auto label = FitText(*canvas, OrganizerWide(entry.name), cell.width - 16, LabelSize);
-        const float labelWidth = std::min(cell.width - 8, canvas->MeasureText(label, LabelSize) + 12);
+        const auto item = motion.find(entries[static_cast<std::size_t>(hit.index)].path);
+        const float labelWidth = item == motion.end() ? 0.f : std::min(cell.width - 8, item->second.labelWidth + 12);
         const float center = cell.x + cell.width / 2;
         const bool onIcon = Inside({center - icon / 2 - 4, top - 4, icon + 8, icon + 8}, x, y);
         const bool onLabel = Inside({center - labelWidth / 2, top + icon, labelWidth, LabelHeight + 6}, x, y);
