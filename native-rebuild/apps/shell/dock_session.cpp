@@ -416,7 +416,8 @@ struct DockSession::Impl {
                   ActiveDock().DragLeave();
                   return accepted;
               },
-              [this] { ActiveDock().DragLeave(); }}, LaunchpadWindow::Presentation::Fullscreen),
+              [this] { ActiveDock().DragLeave(); },
+              [this](POINT point) { LaunchpadMaterialMenu(point); }}, LaunchpadWindow::Presentation::Fullscreen),
           collectionPopup(i, PopupPorts(), LaunchpadWindow::Presentation::CollectionPopup) {
         std::wstring module(32768, L'\0');
         const auto moduleLength = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
@@ -1287,7 +1288,7 @@ struct DockSession::Impl {
     void Update(dock::Preferences next) { const bool saved = Apply(std::move(next)); Changed(saved); }
     bool ToggleLaunchpad() {
         if (!prefs.launchpadEnabled || !ActiveDock().Visible()) return false;
-        if (launchpad.Visible() && !launchpad.DesktopSearchVisible()) { launchpad.Hide(); return true; }
+        if (launchpad.Visible()) { launchpad.Hide(); return true; }
         return ShowLaunchpad(ActiveDock().ScreenBounds(), prefs.edge);
     }
     bool ShowLaunchpad(RECT anchor, dock::Edge edge) {
@@ -1298,27 +1299,30 @@ struct DockSession::Impl {
         error = "launchpad"; Changed(false);
         return false;
     }
-    bool OpenLaunchpadSearch(HWND entry, RECT searchBounds) {
-        if (stopped || gameIdle || !CreateHelper(prefs.enabled)) return false;
+    void OpenWindowsSearch() {
+        launchpad.Hide();
         collectionPopup.Hide();
         controlCenter.Close();
-        return launchpad.ShowDesktopSearch(entry, searchBounds);
+        EndSummon();
+        SendWindowsShortcut('S');
     }
     void OpenWindowsStart(bool quickLinks) {
         launchpad.Hide();
         controlCenter.Close();
         EndSummon();
         if (!quickLinks && !options.verification && PostWindowsStart()) return;
+        SendWindowsShortcut(quickLinks ? 'X' : 0);
+    }
+    void SendWindowsShortcut(WORD key) {
         if (GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0 ||
             GetAsyncKeyState(VK_CONTROL) < 0 || GetAsyncKeyState(VK_MENU) < 0 ||
-            GetAsyncKeyState(VK_SHIFT) < 0 || (quickLinks && GetAsyncKeyState('X') < 0)) return;
-        // Use Win+X for Quick Link and Win if the Start command could not be posted.
+            GetAsyncKeyState(VK_SHIFT) < 0 || (key && GetAsyncKeyState(key) < 0)) return;
         INPUT input[4]{};
-        const UINT count = quickLinks ? 4u : 2u;
+        const UINT count = key ? 4u : 2u;
         for (UINT i = 0; i < count; ++i) {
             const bool win = i == 0 || i == count - 1;
             input[i].type = INPUT_KEYBOARD;
-            input[i].ki.wVk = win ? VK_LWIN : 'X';
+            input[i].ki.wVk = win ? VK_LWIN : key;
             input[i].ki.dwFlags = (win ? KEYEVENTF_EXTENDEDKEY : 0) | (i >= count / 2 ? KEYEVENTF_KEYUP : 0);
         }
         const auto send = [&](UINT n, INPUT* keys) {
@@ -1327,7 +1331,7 @@ struct DockSession::Impl {
         const UINT sent = send(count, input);
         if (sent && sent < count) {
             // A short write must only release keys that this request pressed.
-            const UINT releases = quickLinks && sent == 2 ? 2u : 1u;
+            const UINT releases = key && sent == 2 ? 2u : 1u;
             send(releases, input + count - releases);
         }
     }
@@ -1486,11 +1490,11 @@ struct DockSession::Impl {
             if (pathKey(targets[slot]) == key) return prefs.pinned[slot];
         return ShellLocationShortcut(location);
     }
-    bool RequestMenuMaterial(UINT command) {
+    bool RequestMenuMaterial(UINT command, HWND surface = nullptr) {
         const auto request = materialSelection;
         if (!request || (command != Liquid && command != Frosted && command != NoMaterial && command != LumeWidgetMenu::AcrylicCommand)) return false;
         request(command == Liquid ? ui::PageCommand::DockLiquidGlass : command == Frosted ?
-            ui::PageCommand::DockFrostedGlass : command == LumeWidgetMenu::AcrylicCommand ? ui::PageCommand::DockAcrylic : ui::PageCommand::DockNoMaterial, ActiveDock().Handle());
+            ui::PageCommand::DockFrostedGlass : command == LumeWidgetMenu::AcrylicCommand ? ui::PageCommand::DockAcrylic : ui::PageCommand::DockNoMaterial, surface ? surface : ActiveDock().Handle());
         return true;
     }
     using MenuAction = DockShellMenuAction;
@@ -1704,6 +1708,12 @@ struct DockSession::Impl {
         case Close: next.enabled = false; Update(next); break;
         default: break;
         }
+    }
+    void LaunchpadMaterialMenu(POINT point) {
+        const UINT command = Menu([&] {
+            return LumeWidgetMenu::ShowLaunchpadMaterial(launchpad.Handle(), point, prefs.frosted, prefs.transparent, prefs.acrylic);
+        });
+        if (command && !RequestMenuMaterial(command, launchpad.Handle())) ApplyDockMenuCommand(command, {});
     }
     void EntryMenu(const dock::Entry& entry, POINT point) {
         if (entry.collection) {
@@ -2148,7 +2158,7 @@ HWND DockSession::Handle() const { return impl_->ActiveDock().Handle(); }
 void DockSession::SetGameIdle(bool idle) { impl_->SetGameIdle(idle); }
 void DockSession::Refresh() { impl_->Refresh(); }
 bool DockSession::ToggleLaunchpad() { return impl_->ToggleLaunchpad(); }
-bool DockSession::OpenLaunchpadSearch(HWND entry, RECT searchBounds) { return impl_->OpenLaunchpadSearch(entry, searchBounds); }
+void DockSession::OpenWindowsSearch() { impl_->OpenWindowsSearch(); }
 const dock::Preferences& DockSession::Snapshot() const { return impl_->prefs; }
 void DockSession::Shutdown() { impl_->Shutdown(); }
 }  // namespace lume::shell

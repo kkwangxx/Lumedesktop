@@ -1,3 +1,4 @@
+#include "platform/windows/widget_ui/windows_theme.h"
 #include "apps/shell/organizer_session.h"
 #include "platform/windows/widget_ui/ui_font.h"
 #include "platform/windows/widget_ui/direct_write_text.h"
@@ -46,7 +47,6 @@ constexpr int ExpandedMaxHeight=720;
 constexpr int DefaultWidth=420,DefaultHeight=392;
 constexpr widget::Limits Limits{DefaultWidth,DefaultHeight,ExpandedMinWidth,OrganizerCollapsedHeight,ExpandedMaxWidth,ExpandedMaxHeight,true};
 constexpr widget::Limits SearchLimits{480,76,320,76,720,76,true};
-constexpr int SearchFieldInset = 12, SearchResultClearance = 100;
 constexpr UINT SearchEditor=43101,TitleEditor=43102,CheckFocus=43103;
 constexpr UINT PresentEditorMessage=WM_APP+0x6b1;
 constexpr UINT_PTR EditorCaretTimer=43104;
@@ -601,6 +601,7 @@ struct OrganizerSession::Impl {
                 KillTimer(editor,EditorCaretTimer);editorCaretInterval=interval;editorCaretVisible=true;
                 if(interval)SetTimer(editor,EditorCaretTimer,interval,nullptr);
             }
+            const bool light=WidgetLightTheme();
             editorPainting=true;
             // As with the native todo inputs, retain the real EDIT HWND and
             // derive foreground alpha from its black/white WM_PRINTCLIENT passes.
@@ -611,13 +612,13 @@ struct OrganizerSession::Impl {
                 if(editorKind==SearchEditor&&!GetWindowTextLengthW(editor)&&!composing){
                     RECT text{};SendMessageW(editor,EM_GETRECT,0,reinterpret_cast<LPARAM>(&text));
                     text.top=rect.top;text.bottom=rect.bottom;
-                    const BYTE channel=pass?255:153;
+                    const BYTE channel=light?(pass?102:0):(pass?255:153);
                     direct_write::Style style;style.size=12.f*(editorDpi?editorDpi:96)/96.f;
                     direct_write::Draw(dib.dc,L"搜索名称或关键词",text,RGB(channel,channel,channel),style);
                 }
                 GUITHREADINFO caret{};caret.cbSize=sizeof(caret);
                 if(focused&&editorCaretVisible&&GetGUIThreadInfo(GetCurrentThreadId(),&caret)&&caret.hwndCaret==editor)
-                    FillRect(dib.dc,&caret.rcCaret,static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+                    FillRect(dib.dc,&caret.rcCaret,static_cast<HBRUSH>(GetStockObject(light?BLACK_BRUSH:WHITE_BRUSH)));
             }
             editorPainting=false;GdiFlush();
             const float scale=static_cast<float>(editorDpi?editorDpi:96)/96;
@@ -1277,7 +1278,7 @@ struct OrganizerSession::Impl {
                     (command>=1&&command<=LumeWidgetMenu::OrganizerDeleteIcon)){Command(command);return 0;}
             }
             if(message==WM_CTLCOLOREDIT&&editor&&reinterpret_cast<HWND>(l)==editor){
-                const auto dc=reinterpret_cast<HDC>(w);SetTextColor(dc,RGB(255,255,255));
+                const auto dc=reinterpret_cast<HDC>(w);SetTextColor(dc,WidgetLightTheme()?RGB(0,0,0):RGB(255,255,255));
                 // Original organizer inputs: transparent search, white 6% title.
                 const BYTE channel=editorMatte?255:editorKind==TitleEditor?15:0;
                 const auto color=RGB(channel,channel,channel);SetBkColor(dc,color);SetDCBrushColor(dc,color);
@@ -1646,20 +1647,9 @@ struct OrganizerSession::Impl {
         }
     }
     ~Impl(){Shutdown();}
-    static RECT SearchFieldBounds(HWND hwnd) {
-        RECT bounds{};
-        GetClientRect(hwnd, &bounds);
-        const int margin = MulDiv(SearchFieldInset, static_cast<int>(GetDpiForWindow(hwnd)), 96);
-        InflateRect(&bounds, -margin, -margin);
-        return bounds;
-    }
-    void OpenSearchEntry(HWND hwnd, RECT field) {
-        MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&field), 2);
-        openLaunchpad(hwnd, field);
-    }
     std::optional<LRESULT> SearchEntryInput(HWND hwnd,UINT message,WPARAM key,LPARAM coordinates){
         if(message==WM_KEYDOWN&&(key==VK_RETURN||key==VK_SPACE)){
-            OpenSearchEntry(hwnd, SearchFieldBounds(hwnd));
+            openWindowsSearch();
             return 0;
         }
         if(message==WM_CAPTURECHANGED){
@@ -1695,22 +1685,22 @@ struct OrganizerSession::Impl {
         searchPress.reset();
         if(!captured)return 0;
         ReleaseCapture();
-        const RECT field = SearchFieldBounds(hwnd);
-        if (!crossedThreshold && PtInRect(&field, start) && PtInRect(&field, at)) OpenSearchEntry(hwnd, field);
+        RECT bounds{};
+        GetClientRect(hwnd, &bounds);
+        if (!crossedThreshold && PtInRect(&bounds, start) && PtInRect(&bounds, at)) openWindowsSearch();
         return 0;
     }
     WidgetWindowPorts SearchEntryPorts(){
         WidgetWindowPorts ports;
         ports.glassScope=lume::platform::windows::glass_scope::Organizer;
         ports.showCloseButton=false;
-        ports.cornerRadius=[](float,float){return 22.f;};
+        ports.cornerRadius=[](float,float height){return height / 2;};
         ports.draw=[](WidgetCanvas& canvas,float w,float h){
-            canvas.Rounded({SearchFieldInset, SearchFieldInset, w - 2 * SearchFieldInset, h - 2 * SearchFieldInset},
-                           (h - 2 * SearchFieldInset) / 2, 0x172131, .85f);
-            const float x=41,y=h/2-1;
-            canvas.AnnularSector(x,y,6.5f,8.f,0,360,0xffffff,.82f);
-            canvas.Line(x+5.5f,y+5.5f,x+10,y+10,0xffffff,.82f,1.6f);
-            canvas.Text(L"搜索应用、文件或收纳",{65,12,w-91,h-24},17,0xffffff,.9f);
+            const auto ink = WidgetForeground();
+            const float x = 33, y = h / 2 - 1;
+            canvas.AnnularSector(x, y, 6.5f, 8.f, 0, 360, ink, .82f);
+            canvas.Line(x + 5.5f, y + 5.5f, x + 10, y + 10, ink, .82f, 1.6f);
+            canvas.Text(L"搜索应用、文件和设置", {57, 0, w - 80, h}, 17, ink, .9f);
         };
         ports.action=[this](WidgetAction action,const widget::Preferences& bounds){SearchEntryAction(action,bounds);};
         ports.materialChanged=[this]{if(!applying)Publish(false);};
@@ -1732,7 +1722,7 @@ struct OrganizerSession::Impl {
             UINT xDpi = 96, yDpi = 96;
             if (FAILED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &xDpi, &yDpi))) yDpi = 96;
             if (GetMonitorInfoW(monitor, &info)) {
-                const LONG lastTop = info.rcWork.bottom - MulDiv(bounds.height + SearchResultClearance, static_cast<int>(yDpi), 96);
+                const LONG lastTop = info.rcWork.bottom - MulDiv(bounds.height, static_cast<int>(yDpi), 96);
                 bounds.y = std::min<LONG>(bounds.y, std::max(info.rcWork.top, lastTop));
             }
         }
@@ -1740,7 +1730,7 @@ struct OrganizerSession::Impl {
     }
     bool UpdateSearchEntry(const organizer::Collection& root){
         if(!searchEntry)searchEntry=std::make_unique<NativeWidgetWindow>(
-            instance,L"Lume 启动台搜索",SearchLimits,SearchEntryPorts());
+            instance,L"Lume 桌面搜索",SearchLimits,SearchEntryPorts());
         return searchEntry->Configure(SearchEntryPreferences(root))&&searchEntry->Start();
     }
     void SearchEntryAction(WidgetAction action,const widget::Preferences& bounds){
@@ -1783,15 +1773,15 @@ struct OrganizerSession::Impl {
         Publish(!ok);
     }
     HWND Handle(std::string_view id)const{
-        if(openLaunchpad)return searchEntry&&id==organizer::DefaultCollectionId?searchEntry->Handle():nullptr;
+        if(openWindowsSearch)return searchEntry&&id==organizer::DefaultCollectionId?searchEntry->Handle():nullptr;
         const auto found=entries.find(std::string(id));return found==entries.end()?nullptr:found->second->window.Handle();
     }
     bool Running()const{
-        if(openLaunchpad)return searchEntry&&searchEntry->Handle();
+        if(openWindowsSearch)return searchEntry&&searchEntry->Handle();
         return std::any_of(entries.begin(),entries.end(),[](const auto& entry){return entry.second->window.Handle()!=nullptr;});
     }
     WidgetMaterialState MaterialState()const{
-        if(openLaunchpad)return searchEntry&&searchEntry->Handle()?searchEntry->MaterialState():WidgetMaterialState::Detached;
+        if(openWindowsSearch)return searchEntry&&searchEntry->Handle()?searchEntry->MaterialState():WidgetMaterialState::Detached;
         auto materialState=WidgetMaterialState::Detached;
         for(const auto& entry:entries){
             if(!entry.second->window.Handle()||entry.second->window.PreferredBounds().transparent)continue;
@@ -1824,7 +1814,7 @@ struct OrganizerSession::Impl {
         return host?host:organizer::Find(state,organizer::DefaultCollectionId);
     }
     uint32_t SelectedGlassScope()const{
-        if(openLaunchpad)return lume::platform::windows::glass_scope::Organizer;
+        if(openWindowsSearch)return lume::platform::windows::glass_scope::Organizer;
         const auto* shown=Shown();
         return lume::platform::windows::glass_scope::ForInstance(lume::platform::windows::glass_scope::Organizer,
             static_cast<uint32_t>(shown?shown->glassSlot:0));
@@ -1860,7 +1850,7 @@ struct OrganizerSession::Impl {
         const auto* item=organizer::Find(state,organizer::DefaultCollectionId);
         // Window settings are those of the window the page shows.
         const auto* host=Shown();if(!host)host=item;
-        const auto* appearance=openLaunchpad?item:host;
+        const auto* appearance=openWindowsSearch?item:host;
         const auto* shownTab=host?organizer::ActiveTab(state,host->id):nullptr;
         if(!shownTab)shownTab=item;
         const bool collapsed=host&&host->mode==organizer::Mode::Collapsed;
@@ -1922,7 +1912,7 @@ struct OrganizerSession::Impl {
     bool Runtime(){
         organizer::SyncGroups(state);
         const auto* root=organizer::Find(state,organizer::DefaultCollectionId);const bool enabled=root&&root->enabled;
-        if(openLaunchpad){
+        if(openWindowsSearch){
             if(!enabled){desktopSource.Stop();if(searchEntry)searchEntry->Stop();return true;}
             return UpdateSearchEntry(*root)&&(!automaticDesktop||desktopSource.Start());
         }
@@ -2124,12 +2114,12 @@ struct OrganizerSession::Impl {
         }
         // The page's settings are those of one window: its host and its tabs.
         const auto* shownHost=Shown();const std::string shownId=shownHost?shownHost->id:std::string(organizer::DefaultCollectionId);
-        const auto appearanceId=openLaunchpad?std::string(organizer::DefaultCollectionId):shownId;
+        const auto appearanceId=openWindowsSearch?std::string(organizer::DefaultCollectionId):shownId;
         const auto group=[shownId](organizer::State& s,const std::function<void(organizer::Collection&)>& change){
             for(auto& c:s.collections)if(c.id==shownId||c.parent==shownId)change(c);
         };
         const auto appearance=[&](organizer::State& s,const std::function<void(organizer::Collection&)>& change){
-            if(openLaunchpad)change(*organizer::Find(s,appearanceId));
+            if(openWindowsSearch)change(*organizer::Find(s,appearanceId));
             else group(s,change);
         };
         if(command>=ui::PageCommand::OrganizerIconScaleFirst&&command<=ui::PageCommand::OrganizerIconScaleLast){
@@ -2333,7 +2323,7 @@ struct OrganizerSession::Impl {
     std::function<void(uint32_t)> glassInherit;
     std::function<void()> glassChanged;
     DesktopOrganizerSource desktopSource;
-    std::function<void(HWND, RECT)> openLaunchpad;
+    std::function<void()> openWindowsSearch;
     std::unique_ptr<NativeWidgetWindow> searchEntry;
     std::optional<POINT> searchPress;
 };
@@ -2341,7 +2331,7 @@ OrganizerSession::OrganizerSession(HINSTANCE instance,std::string path,Notify no
     settings::IFileStore* files,OpenTarget open,DragTargets drag,bool automaticDesktop,std::vector<std::wstring> desktopRoots,ShellContextMenu shellContextMenu):
     impl_(std::make_unique<Impl>(instance,std::move(path),std::move(notify),std::move(settings),files,std::move(open),std::move(drag),automaticDesktop,std::move(desktopRoots),std::move(shellContextMenu))){}
 OrganizerSession::~OrganizerSession()=default;
-void OrganizerSession::SetLaunchpadOpener(std::function<void(HWND, RECT)> open){impl_->openLaunchpad=std::move(open);}
+void OrganizerSession::SetWindowsSearchOpener(std::function<void()> open){impl_->openWindowsSearch=std::move(open);}
 bool OrganizerSession::RenameCollection(std::string_view id,std::string_view title){
     const auto name=organizer::SanitizeTitle(title);
     if(!name||!organizer::Find(impl_->state,id))return false;

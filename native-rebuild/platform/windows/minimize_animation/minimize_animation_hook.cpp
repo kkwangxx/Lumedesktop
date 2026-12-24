@@ -5,7 +5,7 @@
 #include "platform/windows/lume_window_ids.h"
 #include <windows.h>
 #include "platform/windows/dock/dock_animation_targets.h"
-#include "platform/windows/dock/dock_wechat.h"
+#include "platform/windows/dock/dock_chat_window.h"
 #include "dock_genie_packet.h"
 #include <dwmapi.h>
 #include <d2d1.h>
@@ -152,6 +152,8 @@ struct Animation {
     std::atomic_bool capturing{false};
     bool captureAttempted=false;  // Only accessed on the window thread.
     bool captureAfterShow=false;
+    bool captureWindowSurface=false;
+    bool trayHide=false;
     bool ownsCloak=false, transitionsChanged=false;
     BOOL previousTransitions=FALSE;
     bool deferred=false, revealedTaskbar=false;
@@ -234,29 +236,42 @@ struct RenderSlot {
     }
 };
 
-bool Eligible(HWND target) {
+namespace chat = lume::platform::windows::dock_chat;
+std::wstring_view ProcessImage() {
+    static const auto image = [] {
+        std::wstring path(32768, L'\0');
+        const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        path.resize(length < path.size() ? length : 0);
+        return path;
+    }();
+    return image;
+}
+chat::ChatWindow MainChatWindow(HWND target, std::wstring_view className) {
+    const auto kind = chat::ChatMainWindow(target, className);
+    if (kind == chat::ChatWindow::None) return kind;
+    if (!chat::ChatMainProcess(kind, ProcessImage()) ||
+        (kind == chat::ChatWindow::WeChat && !chat::WeChatConversationWindow(target)))
+        return chat::ChatWindow::None;
+    return kind;
+}
+bool Eligible(HWND target, chat::ChatWindow* mainChat = nullptr) {
     DWORD pid=0; GetWindowThreadProcessId(target,&pid);
     if (pid!=GetCurrentProcessId() || GetAncestor(target,GA_ROOT)!=target) return false;
     const auto style=GetWindowLongPtrW(target,GWL_STYLE);
     const auto ex=GetWindowLongPtrW(target,GWL_EXSTYLE);
-    if ((style&WS_CHILD) || (ex&WS_EX_TOOLWINDOW) || GetPropW(target,BypassProperty)) return false;
-    // Program-path matches also match Chromium helpers and QQ Music's separate
-    // layered shadow. Only independent application windows can own a transition.
-    if (!(ex&WS_EX_APPWINDOW) && ((ex&WS_EX_NOACTIVATE) || GetWindow(target,GW_OWNER))) return false;
+    if ((style&WS_CHILD) || GetPropW(target,BypassProperty)) return false;
     wchar_t name[96]{};
     GetClassNameW(target,name,96);
+    const auto kind = MainChatWindow(target, name);
+    if (mainChat) *mainChat = kind;
+    if (kind == chat::ChatWindow::None && chat::ChatMainProcess(chat::ChatWindow::WeChat, ProcessImage())) return false;
+    // Legacy QQ's main panel is an owned tool window. Recognize the same
+    // specific main window that the Dock lists and exclude other owned tools.
+    if (kind == chat::ChatWindow::None && ((ex&WS_EX_TOOLWINDOW) ||
+        (!(ex&WS_EX_APPWINDOW) && ((ex&WS_EX_NOACTIVATE) || GetWindow(target,GW_OWNER))))) return false;
     if (!wcscmp(name,L"Shell_TrayWnd") || !wcscmp(name,L"Shell_SecondaryTrayWnd") ||
         !wcscmp(name,L"Progman") || !wcscmp(name,L"WorkerW")) return false;
     return true;
-}
-bool NativeWeChatTransitions() {
-    static const bool wechat = [] {
-        wchar_t image[32768]{};
-        const auto length = GetModuleFileNameW(nullptr, image, ARRAYSIZE(image));
-        return length && length < ARRAYSIZE(image) &&
-            lume::platform::windows::dock_wechat::IsExecutable({image, length});
-    }();
-    return wechat;
 }
 // Called on the target GUI thread, including restore's post-WM_WINDOWPOSCHANGED
 // hook. PrintWindow therefore cannot deadlock waiting for this same GUI thread.
@@ -274,10 +289,18 @@ bool Capture(Animation& a) {
     if (ox<0 || oy<0 || ox+w>rawW || oy+h>rawH) return false;
 
     // An uncropped Dock snapshot can be captured straight into its final DIB.
-    const bool direct=a.settings.dockOnly && w==rawW && h==rawH;
+    const bool direct=a.captureWindowSurface || (a.settings.dockOnly && w==rawW && h==rawH);
     Bitmap buffer;
     if (!direct && !buffer.Create(rawW,rawH)) return false;
-    if (!PrintWindow(a.target,direct?a.image.dc:buffer.dc,2 /*PW_RENDERFULLCONTENT*/)) return false;
+    if (a.captureWindowSurface) {
+        // Windows' window DC avoids re-entering WeChat's Qt message procedure
+        // from its own show/minimize callback. Never sample the desktop DC.
+        HDC source = GetWindowDC(a.target);
+        if (!source) return false;
+        const bool copied = BitBlt(a.image.dc, 0, 0, w, h, source, ox, oy, SRCCOPY) != FALSE;
+        ReleaseDC(a.target, source);
+        if (!copied) return false;
+    } else if (!PrintWindow(a.target,direct?a.image.dc:buffer.dc,2 /*PW_RENDERFULLCONTENT*/)) return false;
     GdiFlush();
 
     auto* destination=static_cast<unsigned char*>(a.image.bits);
@@ -724,8 +747,9 @@ void Render(Animation& a) {
             // frame. Release it as soon as Windows has applied the minimize.
             WaitForSingleObject(a.captured,250);
             const auto limit=GetTickCount64()+250;
-            while (!IsIconic(a.target) && GetTickCount64()<limit && a.Wait(4)) {}
-            if (!IsIconic(a.target)) CancelDockFrame(a,ghost);
+            const auto minimized = [&] { return IsIconic(a.target) || (a.trayHide && !IsWindowVisible(a.target)); };
+            while (!minimized() && GetTickCount64()<limit && a.Wait(4)) {}
+            if (!minimized()) CancelDockFrame(a,ghost);
             return;
         }
         // The host also owns close animations after the application exits.
@@ -800,9 +824,10 @@ DWORD WINAPI Worker(void* value) {
 }
 // Return true only for a successfully started deferred minimize: CBT then
 // cancels the original transition while the worker owns its eventual replay.
-enum class Origin { Command, DockClick, BeforeShow, LegacyShow };
+enum class Origin { Command, DockClick, BeforeShow, LegacyShow, TrayHide };
 bool Start(HWND target,Kind kind,Origin origin=Origin::Command) {
-    if (!Eligible(target)) return false;
+    chat::ChatWindow mainChat{};
+    if (!Eligible(target, &mainChat) || (origin == Origin::TrayHide && mainChat == chat::ChatWindow::None)) return false;
     PhysicalCoordinates coordinates;
     auto link=std::make_shared<Connection>();if (!link->Open()) return false;
     Entry entry(link);
@@ -824,7 +849,7 @@ bool Start(HWND target,Kind kind,Origin origin=Origin::Command) {
             // Keep the prepared transition and its one-use Dock click intact.
             const bool continuingRestore=it->second->kind==Kind::Restore &&
                 (kind==Kind::Restore || kind==Kind::Zoom);
-            if (kind!=Kind::Launch && !continuingRestore) SetEvent(it->second->cancel);
+            if (kind!=Kind::Launch && !continuingRestore && origin!=Origin::TrayHide) SetEvent(it->second->cancel);
             return false;
         }
         if (kind==Kind::Close && GetForegroundWindow()!=target && GetActiveWindow()!=target) {
@@ -841,6 +866,7 @@ bool Start(HWND target,Kind kind,Origin origin=Origin::Command) {
     dock_animation::Destination destination{};
     if ((origin==Origin::BeforeShow || origin==Origin::DockClick) && !preferences.dockOnly) return false;
     if (origin==Origin::LegacyShow && preferences.dockOnly) return false;
+    if (origin==Origin::TrayHide && !preferences.dockOnly) return false;
     bool clickOnly=origin==Origin::DockClick;
     if (origin==Origin::BeforeShow || origin==Origin::LegacyShow) {
         const bool caption=(GetWindowLongPtrW(target,GWL_STYLE)&WS_CAPTION)==WS_CAPTION;
@@ -861,6 +887,8 @@ bool Start(HWND target,Kind kind,Origin origin=Origin::Command) {
     }
     auto a=std::make_shared<Animation>(); a->link=std::move(link);a->settings=preferences;
     a->target=target;a->kind=kind;a->destination=destination;
+    a->captureWindowSurface = mainChat == chat::ChatWindow::WeChat;
+    a->trayHide = origin == Origin::TrayHide;
     a->captureAfterShow=origin==Origin::BeforeShow || (preferences.dockOnly && kind==Kind::Restore);
     a->cancel=CreateEventW(nullptr,TRUE,FALSE,nullptr);
     a->captured=CreateEventW(nullptr,TRUE,FALSE,nullptr);
@@ -885,7 +913,7 @@ bool Start(HWND target,Kind kind,Origin origin=Origin::Command) {
     } else {
         // Claim the incoming surface while it is still hidden or minimized. Let
         // its UI thread finish showing/painting before asking it for pixels.
-        if ((!preferences.dockOnly || a->captureAfterShow) && !a->Hide()) return false;
+        if ((!preferences.dockOnly || (a->captureAfterShow && !a->captureWindowSurface)) && !a->Hide()) return false;
         if (kind==Kind::Launch && !a->captureAfterShow) {
             a->ready=Capture(*a);SetEvent(a->captured);if (!a->ready)return false;
         }
@@ -945,7 +973,7 @@ bool Start(HWND target,Kind kind,Origin origin=Origin::Command) {
             SetEvent(a->cancel);return false;
         }
         if (kind==Kind::Minimize && preferences.dockOnly) {
-            a->Hide();
+            if (!a->trayHide) a->Hide();
             SetEvent(a->captured);
         }
     }
@@ -958,6 +986,8 @@ void Shown(HWND hwnd,UINT message,WPARAM w,LPARAM parameter) {
             position && (position->flags&SWP_SHOWWINDOW);
         if (showing && !IsWindowVisible(hwnd) && !IsIconic(hwnd))
             Start(hwnd,Kind::Launch,Origin::BeforeShow);
+        else if (message == WM_WINDOWPOSCHANGING && position && (position->flags & SWP_HIDEWINDOW))
+            Start(hwnd,Kind::Minimize,Origin::TrayHide);
         return;
     }
     const bool retry=message==RetryCaptureMessage();
@@ -1004,10 +1034,6 @@ void Shown(HWND hwnd,UINT message,WPARAM w,LPARAM parameter) {
 }
 }
 extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeCbt(int code,WPARAM w,LPARAM l) {
-    // WeChat's window procedure must retain control of its minimize, restore
-    // and close sequence. Capturing its Qt window from these callbacks can
-    // block the GUI thread before the native transition completes.
-    if (NativeWeChatTransitions()) return CallNextHookEx(nullptr,code,w,l);
     if (code==HCBT_MINMAX) {
         const auto hwnd=reinterpret_cast<HWND>(w);
         const auto command=ShowCommand(static_cast<std::uintptr_t>(l));
@@ -1045,7 +1071,6 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeCbt(int code,WPARA
     return CallNextHookEx(nullptr,code,w,l);
 }
 extern "C" __declspec(dllexport) LRESULT CALLBACK LumeMinimizeShown(int code,WPARAM w,LPARAM l) {
-    if (NativeWeChatTransitions()) return CallNextHookEx(nullptr,code,w,l);
     if (code>=0 && l) {
         const auto* message=reinterpret_cast<const CWPRETSTRUCT*>(l);
         try { Shown(message->hwnd,message->message,message->wParam,message->lParam); } catch (...) {}

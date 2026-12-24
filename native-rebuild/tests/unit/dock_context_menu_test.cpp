@@ -776,23 +776,15 @@ void Scenario() {
         RECT bounds{};
         Check(IsWindowVisible(launchpad) && GetWindowRect(launchpad, &bounds) && EqualRect(&bounds, &monitor.rcMonitor),
               "clicking the Dock opens the launchpad full-screen by default");
-        SendMessageW(launchpad, WM_CLOSE, 0, 0);
-        const LONG left = monitor.rcWork.left + 32, top = monitor.rcWork.top + 16;
-        const int width = MulDiv(320, GetDpiForWindow(launchpad), 96);
-        const int height = MulDiv(52, GetDpiForWindow(launchpad), 96);
-        const HWND searchEntry = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, left, top, width, height,
-            nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        ShowWindow(searchEntry, SW_SHOWNOACTIVATE);
-        const RECT field{left, top, left + width, top + height};
-        Check(searchEntry && session.OpenLaunchpadSearch(searchEntry, field), "desktop search opens the anchored results");
-        Pump(80);
-        const HWND results = Find(L"LumeDockLaunchpad");
-        Check(results && IsWindowVisible(results) && GetWindowRect(results, &bounds) &&
-              bounds.left == field.left && bounds.right == field.right && bounds.top == field.top &&
-              bounds.bottom > field.bottom && bounds.bottom <= monitor.rcWork.bottom,
-              "results extend below the search field at exactly its width");
-        SendMessageW(results, WM_CLOSE, 0, 0);
-        DestroyWindow(searchEntry);
+        const POINT empty{bounds.left + 8, bounds.top + 8};
+        Check(WindowFromPoint(empty) == launchpad, "blank full-screen pixels receive pointer input");
+        SendMessageW(launchpad, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(8, 8));
+        SendMessageW(launchpad, WM_LBUTTONUP, 0, MAKELPARAM(8, 8));
+        Check(!IsWindowVisible(launchpad), "clicking blank space dismisses the full-screen launchpad");
+        session.OpenWindowsSearch();
+        Check(startEvents == std::vector<int>{VK_LWIN, 'S', -'S', -VK_LWIN},
+              "desktop search opens the native Windows search surface");
+        startEvents.clear();
         for (const std::size_t index : {0u, 1u, 2u, 3u}) {
             const auto slot = DockWindow::Slot(items, index);
             RightClick(session, slot.x + slot.width / 2, 50);

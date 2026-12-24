@@ -29,6 +29,14 @@ inline std::uint32_t ThemeRegistryValue(const wchar_t* name, std::uint32_t fallb
     return value;
 }
 
+inline bool WidgetLightTheme() {
+    return ThemeRegistryValue(L"AppsUseLightTheme", ThemeRegistryValue(L"SystemUsesLightTheme", 0)) != 0;
+}
+
+inline std::uint32_t WidgetForeground() {
+    return WidgetLightTheme() ? 0x000000u : 0xffffffu;
+}
+
 inline std::uint32_t BlendThemeColor(std::uint32_t a, std::uint32_t b, float amount) {
     const auto channel = [amount](std::uint32_t x, std::uint32_t y) {
         const float from = static_cast<float>(x), to = static_cast<float>(y);

@@ -1,6 +1,6 @@
 #include "platform/windows/dock/dock_sources.h"
 #include "platform/windows/dock/dock_animation_targets.h"
-#include "platform/windows/dock/dock_wechat.h"
+#include "platform/windows/dock/dock_chat_window.h"
 #include "platform/windows/lume_window_ids.h"
 #include "platform/windows/notification_area.h"
 #include "platform/windows/organizer/organizer_drop_target.h"
@@ -104,37 +104,7 @@ bool CloakedWindow(HWND window) {
     return SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked &&
         (cloaked != DWM_CLOAKED_APP || !GetPropW(window, window_ids::AnimationOwnerProperty));
 }
-enum class ChatWindow { None, WeChat, QQ };
-ChatWindow ChatMainWindow(HWND window, std::wstring_view className) {
-    // WeChat hides its conversation window in the tray; older QQ uses an
-    // owned tool window for its main panel. Match their main windows precisely.
-    constexpr std::wstring_view qtSuffix = L"QWindowIcon";
-    const bool wechat = className == L"WeChatMainWndForPC" ||
-        (className.find(L"Qt") == 0 && className.size() > qtSuffix.size() &&
-         className.substr(className.size() - qtSuffix.size()) == qtSuffix);
-    const bool qq = className == L"TXGuiFoundation" || className == L"Chrome_WidgetWin_1";
-    if (!wechat && !qq) return ChatWindow::None;
-    if (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_NOACTIVATE) return ChatWindow::None;
-    wchar_t title[32]{};
-    GetWindowTextW(window, title, ARRAYSIZE(title));
-    const std::wstring_view text(title);
-    if (wechat && (text == L"微信" || text == L"Weixin" || text == L"WeChat")) return ChatWindow::WeChat;
-    if (qq && text == L"QQ") return ChatWindow::QQ;
-    return ChatWindow::None;
-}
-bool ChatMainProcess(ChatWindow chat, const wchar_t* executable) {
-    if (chat == ChatWindow::WeChat) return dock_wechat::IsExecutable(executable);
-    return chat == ChatWindow::QQ && _wcsicmp(executable, L"QQ.exe") == 0;
-}
-bool WeChatConversationWindow(HWND window) {
-    // Qt uses the same title and class for small auxiliary surfaces. Compare
-    // the normal placement because minimized windows have an icon-size rect.
-    WINDOWPLACEMENT placement{};
-    placement.length = sizeof(placement);
-    if (!GetWindowPlacement(window, &placement)) return false;
-    const auto& bounds = placement.rcNormalPosition;
-    return bounds.right - bounds.left >= 300 && bounds.bottom - bounds.top >= 240;
-}
+using namespace dock_chat;
 using Microsoft::WRL::ComPtr;
 struct Window { HWND handle; std::string key, target, name; bool explorer, chatMain; };
 

@@ -26,6 +26,7 @@ public:
     static UINT ShowNotes(HWND owner, POINT position, bool frosted, bool locked, bool acrylic = false);
     static constexpr UINT AddStartMenu = 60;
     // Material submenu adds "无材质" (command 7) for a Dock without glass.
+    static UINT ShowLaunchpadMaterial(HWND owner, POINT position, bool frosted, bool none, bool acrylic);
     static UINT ShowDock(HWND owner, POINT position, bool frosted, bool none = false, bool startPinned = true, bool acrylicAvailable = false, bool acrylic = false);
     // Dynamic island: 8/9 material, 7 none, 11 settings, 12 countdown edit, 1 close.
     static UINT ShowIsland(HWND owner, POINT position, bool frosted, bool none, bool editCountdown, bool acrylicAvailable = false, bool acrylic = false);

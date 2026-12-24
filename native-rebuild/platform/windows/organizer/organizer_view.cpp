@@ -1,3 +1,4 @@
+#include "platform/windows/widget_ui/windows_theme.h"
 #include "platform/windows/organizer/organizer_view.h"
 #include "platform/windows/organizer/organizer_motion.h"
 #include "platform/windows/organizer/organizer_text.h"
@@ -40,24 +41,24 @@ void Outline(WidgetCanvas& canvas,WidgetRect r,float radius,float alpha,float th
     }
     canvas.Line(previousX,previousY,firstX,firstY,rgb,alpha,thickness);
 }
-void SearchGlyph(WidgetCanvas& canvas,WidgetRect r,float opacity){
+void SearchGlyph(WidgetCanvas& canvas,WidgetRect r,float opacity,std::uint32_t ink){
     const float x=r.x+(r.width-16)/2,y=r.y+(r.height-16)/2;
     constexpr float scale=16.f/24,stroke=1.7f*scale;
-    Outline(canvas,{x+4*scale,y+4*scale,13*scale,13*scale},6.5f*scale,.88f*opacity,stroke);
-    canvas.Line(x+16*scale,y+16*scale,x+21*scale,y+21*scale,0xffffff,.88f*opacity,stroke);
+    Outline(canvas,{x+4*scale,y+4*scale,13*scale,13*scale},6.5f*scale,.88f*opacity,stroke,ink);
+    canvas.Line(x+16*scale,y+16*scale,x+21*scale,y+21*scale,ink,.88f*opacity,stroke);
     for(const float end:{16.f,21.f})
-        canvas.Rounded({x+end*scale-stroke/2,y+end*scale-stroke/2,stroke,stroke},stroke/2,0xffffff,.88f*opacity);
+        canvas.Rounded({x+end*scale-stroke/2,y+end*scale-stroke/2,stroke,stroke},stroke/2,ink,.88f*opacity);
 }
 void Name(WidgetCanvas& canvas,const std::wstring& text,WidgetRect r,float size,WidgetTextAlign align,
-          bool centerVertically,WidgetTextWeight weight=WidgetTextWeight::Normal){
+          bool centerVertically,std::uint32_t ink,WidgetTextWeight weight=WidgetTextWeight::Normal){
     if(r.width<=0||r.height<=0)return;
     if(centerVertically&&canvas.MeasureText(text,size,weight)<=r.width){
-        canvas.Text(text,r,size,0xffffff,1,weight,align);
+        canvas.Text(text,r,size,ink,1,weight,align);
         return;
     }
     const float textHeight=canvas.MeasureWrappedText(text,r.width,size,weight,align);
     if(centerVertically)r.y+=std::max(0.f,(r.height-textHeight)/2);
-    canvas.WrappedText(text,r,size,0xffffff,1,weight,align,textHeight>r.height);
+    canvas.WrappedText(text,r,size,ink,1,weight,align,textHeight>r.height);
 }
 constexpr float HeaderNameHeight=38.f;
 constexpr float GridNameHeight=46.f;
@@ -200,6 +201,7 @@ std::vector<LumeMaterialPanel> OrganizerSearchPanels(const OrganizerLayout& layo
 void DrawOrganizer(WidgetCanvas& canvas,float width,float height,const organizer::Collection& collection,
     std::optional<std::size_t> hover,const OrganizerImage& image,const OrganizerViewState& view,const OrganizerMotionFrame* motion){
     const auto layout=LayoutOrganizer(width,height,collection,view);
+    const auto ink=WidgetForeground();
     if(view.mergeTarget||(layout.collapsed&&view.dropTarget)){
         // 另一个收纳拖到这里松手即合并为标签。
         const float inset=layout.collapsed?2.f:8.f,radius=layout.collapsed?8.f:18.f;
@@ -214,10 +216,10 @@ void DrawOrganizer(WidgetCanvas& canvas,float width,float height,const organizer
                 const bool active=i==view.activeTab,lifted=view.liftedTab&&*view.liftedTab==i;
                 const bool hot=(view.hoverTab&&*view.hoverTab==i)||(view.dropTab&&*view.dropTab==i);
                 if(lifted)canvas.Rounded(r,9,0x8bc8ff,.30f);
-                else if(active||hot)canvas.Rounded(r,9,0xffffff,active?.16f:.08f);
+                else if(active||hot)canvas.Rounded(r,9,ink,active?.16f:.08f);
                 if(lifted||(view.dropTab&&*view.dropTab==i))
                     Outline(canvas,{r.x+.5f,r.y+.5f,r.width-1,r.height-1},8.5f,lifted?.95f:.8f,lifted?1.6f:1.2f);
-                Name(canvas,view.tabs[i],{r.x+10,r.y,r.width-20,r.height},13,WidgetTextAlign::Center,true);
+                Name(canvas,view.tabs[i],{r.x+10,r.y,r.width-20,r.height},13,WidgetTextAlign::Center,true,ink);
             }
             if(view.tabInsert){
                 // Insertion bar between tabs where the lifted tab will land.
@@ -232,7 +234,7 @@ void DrawOrganizer(WidgetCanvas& canvas,float width,float height,const organizer
         auto title=layout.title;title.x+=4;title.width-=8;
         if(!view.titleEditing){
             const auto weight=layout.collapsed||width<200?WidgetTextWeight::Normal:WidgetTextWeight::Semibold;
-            Name(canvas,OrganizerWide(collection.title),title,14,WidgetTextAlign::Left,true,weight);
+            Name(canvas,OrganizerWide(collection.title),title,14,WidgetTextAlign::Left,true,ink,weight);
         }
     }
     if(layout.collapsed||width>=200){
@@ -241,32 +243,32 @@ void DrawOrganizer(WidgetCanvas& canvas,float width,float height,const organizer
         for(unsigned i=0;i<4;++i){
             const WidgetRect cell{x+(3+static_cast<float>(i%2)*11)*scale,
                 y+(3+static_cast<float>(i/2)*11)*scale,7*scale,7*scale};
-            Outline(canvas,cell,2*scale,.8f,1.6f*scale);
+            Outline(canvas,cell,2*scale,.8f,1.6f*scale,ink);
         }
     }
     // A folded organizer is only its title/tab bar. Ignore any motion frame
     // retained from the expanded view and never ask for item icons here.
     if(layout.collapsed)return;
-    SearchGlyph(canvas,layout.search,view.unfold);
+    SearchGlyph(canvas,layout.search,view.unfold,ink);
     if(view.searchOpen){
         if(!view.searchEditing){
-            if(view.query.empty())canvas.Text(L"搜索名称或关键词",layout.searchInput,12,0xffffff,.6f,false,WidgetTextAlign::Center);
-            else canvas.Text(OrganizerWide(view.query),layout.searchInput,12,0xffffff,1,false,WidgetTextAlign::Center);
+            if(view.query.empty())canvas.Text(L"搜索名称或关键词",layout.searchInput,12,ink,.6f,false,WidgetTextAlign::Center);
+            else canvas.Text(OrganizerWide(view.query),layout.searchInput,12,ink,1,false,WidgetTextAlign::Center);
         }
     }
     if(layout.cells.empty()&&!layout.collapsed){
-        if(view.filtered)canvas.Text(L"没有找到匹配的项目",{29,layout.viewport.y+30,width-58,16},12,0xffffff,.7f,false,WidgetTextAlign::Center);
+        if(view.filtered)canvas.Text(L"没有找到匹配的项目",{29,layout.viewport.y+30,width-58,16},12,ink,.7f,false,WidgetTextAlign::Center);
         else{
             const float center=(height+20)/2;
-            Outline(canvas,{width/2-16,center-43.5f,32,32},10,.5f,1.3f);
-            canvas.Line(width/2-7,center-27.5f,width/2+7,center-27.5f,0xffffff,.5f,1.3f);
-            canvas.Line(width/2,center-34.5f,width/2,center-20.5f,0xffffff,.5f,1.3f);
+            Outline(canvas,{width/2-16,center-43.5f,32,32},10,.5f,1.3f,ink);
+            canvas.Line(width/2-7,center-27.5f,width/2+7,center-27.5f,ink,.5f,1.3f);
+            canvas.Line(width/2,center-34.5f,width/2,center-20.5f,ink,.5f,1.3f);
             if(IsAutomaticNewEntriesCollection(collection)){
-                canvas.Text(L"自动收纳桌面新项目",{24,center+8.5f,width-48,19},14,0xffffff,.83f,WidgetTextWeight::Medium,WidgetTextAlign::Center);
-                canvas.Text(L"开启“自动收纳新图标”后，新出现的桌面项目会自动收集到这里",{24,center+36.5f,width-48,15},11,0xffffff,.5f,false,WidgetTextAlign::Center);
+                canvas.Text(L"自动收纳桌面新项目",{24,center+8.5f,width-48,19},14,ink,.83f,WidgetTextWeight::Medium,WidgetTextAlign::Center);
+                canvas.Text(L"开启“自动收纳新图标”后，新出现的桌面项目会自动收集到这里",{24,center+36.5f,width-48,15},11,ink,.5f,false,WidgetTextAlign::Center);
             }else{
-                canvas.Text(L"把图标放进来",{24,center+8.5f,width-48,19},14,0xffffff,.83f,WidgetTextWeight::Medium,WidgetTextAlign::Center);
-                canvas.Text(L"拖入快捷方式、文件或文件夹",{24,center+36.5f,width-48,15},11,0xffffff,.5f,false,WidgetTextAlign::Center);
+                canvas.Text(L"把图标放进来",{24,center+8.5f,width-48,19},14,ink,.83f,WidgetTextWeight::Medium,WidgetTextAlign::Center);
+                canvas.Text(L"拖入快捷方式、文件或文件夹",{24,center+36.5f,width-48,15},11,ink,.5f,false,WidgetTextAlign::Center);
             }
         }
     }
@@ -315,9 +317,9 @@ void DrawOrganizer(WidgetCanvas& canvas,float width,float height,const organizer
         if(layout.collapsed||!showName||!collection.showNames)return;
         if(list)
             Name(canvas,OrganizerWide(item.name),{r.x+21+24*iconScale,r.y+1,r.width-38-24*iconScale,r.height-2},
-                14,WidgetTextAlign::Left,true);
+                14,WidgetTextAlign::Left,true,ink);
         else Name(canvas,OrganizerWide(item.name),{r.x+3,r.y+GridNameTop(iconScale),r.width-6,
-                std::min(GridNameHeight,r.height-GridNameTop(iconScale))},11,WidgetTextAlign::Center,false);
+                std::min(GridNameHeight,r.height-GridNameTop(iconScale))},11,WidgetTextAlign::Center,false,ink);
     };
     if(motion){
         const auto primary=std::find_if(motion->cells.rbegin(),motion->cells.rend(),[](const auto& cell){return cell.floating;});

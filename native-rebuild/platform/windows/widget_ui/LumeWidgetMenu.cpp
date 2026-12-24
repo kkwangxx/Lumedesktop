@@ -1294,6 +1294,12 @@ UINT DockPopup(HWND owner, POINT position, bool frosted, bool none, bool startPi
 }
 }
 
+UINT LumeWidgetMenu::ShowLaunchpadMaterial(HWND owner, POINT position, bool frosted, bool none, bool acrylic)
+{
+    return ShowPopup(owner, position, MenuKind::Material, 0, 0, 100, false, nullptr,
+        MaterialMenu::Widget(frosted, none).WithAcrylic(true, acrylic));
+}
+
 UINT LumeWidgetMenu::ShowDock(HWND owner, POINT position, bool frosted, bool none, bool startPinned, bool acrylicAvailable, bool acrylic)
 {
     return DockPopup(owner, position, frosted, none, startPinned, false, false, false, acrylicAvailable, acrylic);

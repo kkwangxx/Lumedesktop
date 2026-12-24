@@ -65,8 +65,6 @@ public:
     // Animated close; Visible() is false immediately.
     void Hide();
     bool Visible() const;
-    bool ShowDesktopSearch(HWND entry, RECT searchBounds);
-    bool DesktopSearchVisible() const;
     // Re-reads entries, keeping the query and clamping the page.
     void Refresh();
     void SetFrosted(bool);

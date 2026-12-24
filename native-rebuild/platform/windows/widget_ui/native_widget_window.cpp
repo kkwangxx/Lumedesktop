@@ -1,3 +1,4 @@
+#include "platform/windows/widget_ui/windows_theme.h"
 #include "platform/windows/material/acrylic_background.h"
 #include "platform/windows/widget_ui/native_widget_window.h"
 #include "platform/windows/widget_ui/widget_corner.h"
@@ -189,8 +190,8 @@ struct NativeWidgetWindow::State {
         if(ports.showCloseButton&&(hover||pressed)){
             const WidgetRect close{w-26,4,20,20};
             if(closeHover||pressed)canvas->Rounded(close,4,0xffffff,pressed?.15f:.12f);
-            canvas->Line(w-20,10,w-12,18,0xffffff,.9f,1.2f);
-            canvas->Line(w-12,10,w-20,18,0xffffff,.9f,1.2f);
+            canvas->Line(w-20,10,w-12,18,WidgetForeground(),.9f,1.2f);
+            canvas->Line(w-12,10,w-20,18,WidgetForeground(),.9f,1.2f);
         }
         const unsigned edges=snap.Edges()|remoteEdges;
         widget_snap::SetEdges(window,edges);
@@ -224,7 +225,7 @@ struct NativeWidgetWindow::State {
         if(!window||stopping)return;
         if(prefs.acrylic||prefs.solid||prefs.transparent||!ports.glass){if(material.State()!=WidgetMaterialState::Detached)material.Detach();return;}
         LumeMaterialParameters p{};p.size=sizeof(p);p.owner=window;p.frosted=prefs.frosted?1u:0u;
-        p.opticalProfile=prefs.frosted?1u:6u;p.lightForeground=1;p.studioScope=ports.glassScope;
+        p.opticalProfile=prefs.frosted?1u:6u;p.lightForeground=ports.glassScope!=glass_scope::Organizer||!WidgetLightTheme();p.studioScope=ports.glassScope;
         p.cornerRadius=CornerRadius(Width(),Height());
         if(ports.revealBounds)if(const auto pane=ports.revealBounds(Width(),Height())){
             p.lensOverride=1;p.lensX=pane->x;p.lensY=pane->y;p.lensWidth=pane->width;p.lensHeight=pane->height;
@@ -337,6 +338,7 @@ struct NativeWidgetWindow::State {
             return 0;
         }
         if(message==WM_SETTINGCHANGE&&w==SPI_SETWORKAREA)s->WorkAreaChanged();
+        if((message==WM_THEMECHANGED||message==WM_SETTINGCHANGE)&&!s->stopping&&IsWindowVisible(hwnd))s->Paint();
         if(!s->stopping&&s->ports.event){
             // Shell drag-image queries are registered messages, outside the
             // ordinary input-message switch below. Let the source supply its icon.
