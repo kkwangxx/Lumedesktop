@@ -543,9 +543,9 @@ struct DesktopApplication::State {
         return [this,page](const std::wstring& message,bool attention){Post(message);if(attention&&page)Open(*page);Wake();};
     }
     void ApplyAppearance() {
-        const auto preferences=applicationSettings.Preferences();
-        SetWidgetLightTheme(preferences.uiTheme=="light-blue");
-        const bool english=preferences.language=="en";
+        const auto appearance=applicationSettings.Preferences();
+        SetWidgetLightTheme(appearance.uiTheme=="light-blue");
+        const bool english=appearance.language=="en";
         TodoSheetWindow::SetEnglish(english);
         ControlCenterWindow::SetEnglish(english);
     }
