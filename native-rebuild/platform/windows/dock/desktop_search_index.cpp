@@ -189,7 +189,10 @@ void DesktopSearchIndex::Request(std::string query, bool rebuild) {
     impl_->dirty = true;
     impl_->rebuild = impl_->rebuild || rebuild;
     if (!impl_->worker.joinable()) {
-        try { impl_->worker = std::thread([state = impl_.get()] { state->Run(); }); }
+        try {
+            impl_->worker = std::thread([state = impl_.get()] { state->Run(); });
+            impl_->published.indexing = true;
+        }
         catch (...) { impl_->published.limited = true; return; }
     }
     impl_->wake.notify_one();
@@ -198,6 +201,10 @@ DesktopSearchIndex::Results DesktopSearchIndex::Read(const std::string& query) c
     std::lock_guard<std::mutex> lock(impl_->mutex);
     if (query == impl_->publishedQuery) return impl_->published;
     return {{}, impl_->published.revision, !impl_->published.limited, impl_->published.limited};
+}
+unsigned DesktopSearchIndex::Revision() const {
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    return impl_->published.revision;
 }
 void DesktopSearchIndex::Stop() {
     {

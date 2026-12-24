@@ -1716,7 +1716,7 @@ struct OrganizerSession::Impl {
             RECT client{};
             GetClientRect(searchEntry->Handle(), &client);
             const float scale = 96.f / GetDpiForWindow(searchEntry->Handle());
-            return x>=8 && y>=8 && x<client.right*scale-8 && y<client.bottom*scale-8;
+            return x>=8 && y>=8 && x<static_cast<float>(client.right)*scale-8 && y<static_cast<float>(client.bottom)*scale-8;
         };
         ports.event=[this](HWND hwnd,UINT message,WPARAM w,LPARAM l)->std::optional<LRESULT>{
             return SearchEntryInput(hwnd,message,w,l);

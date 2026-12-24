@@ -272,6 +272,7 @@ struct LaunchpadWindow::Impl {
     const bool compact, dockFullscreen;
     bool lightTheme = false;
     bool fullscreenFallback = false;
+    std::shared_ptr<const WidgetBitmap> fullscreenBackdrop;
     HWND desktopEntry = nullptr;
     RECT entryBounds{};
     float entryHeight = 0;
@@ -1209,6 +1210,7 @@ struct LaunchpadWindow::Impl {
         }
         // A cold launch uses the cached wallpaper glass for its whole visit.
         // Never present the icons over a temporary bare background.
+        fullscreenBackdrop.reset();
         fullscreenFallback = Full() && !transparent && !acrylic && !prepareOnly && !preparedGlass;
         if (fullscreenFallback) { material.Detach(); lastMaterial = {}; }
         openingPainted = false;
@@ -1401,6 +1403,7 @@ struct LaunchpadWindow::Impl {
         animationSurface.Release();
         hitSurface.Release();
         hitBitmap = {};
+        fullscreenBackdrop.reset();
         animationCanvas.reset();
         animationBitmap = {};
         animationSource.reset(); searchFrame.reset();
@@ -1553,9 +1556,10 @@ struct LaunchpadWindow::Impl {
         if (desktopEntry) { DrawDesktopSearch(layout); return; }
         const float s = CollectionScale(), alpha = CollectionAlpha();
         const auto R = [this](const WidgetRect& r) { return MapCollectionRect(r); };
-        if (acrylic || fullscreenFallback || (Full() && preparing)) {
+        if (acrylic || fullscreenFallback || (Full() && preparing && !transparent)) {
             const POINT origin{final.left,final.top};
-            PaintAcrylic(*canvas,window,glass_scope::Dock,{0,0,width,height},Radius(),&origin);
+            PaintAcrylic(*canvas, window, glass_scope::Dock, {0,0,width,height}, Radius(), &origin, 0, dpi, 0,
+                         fullscreenFallback ? &fullscreenBackdrop : nullptr);
         }
         if (collectionView && !compact) {
             if (collectionSharp) canvas->ImageFrame(collectionSharp, {0, 0, width, height}, 1 - alpha);
@@ -2809,6 +2813,7 @@ void LaunchpadWindow::SetMaterial(bool frosted, bool transparent, bool acrylic) 
     impl_->transparent = transparent;
     impl_->acrylic = acrylic;
     impl_->fullscreenFallback = false;
+    impl_->fullscreenBackdrop.reset();
     if(!acrylic && impl_->window) ForgetAcrylicWindow(impl_->window);
     if (transparent || acrylic) {
         impl_->stage = impl_->stageForeground = impl_->stageHandoff = false;

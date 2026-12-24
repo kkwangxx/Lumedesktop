@@ -19,7 +19,8 @@ void SetAcrylicSettings(std::uint32_t scope, const AcrylicSettings* settings);
 AcrylicSettings AcrylicSettingsFor(std::uint32_t scope);
 void PaintAcrylic(WidgetCanvas& canvas, HWND window, std::uint32_t scope,
     WidgetRect bounds, float radius, const POINT* screenOrigin = nullptr, float innerRadius = 0,
-    unsigned dpiOverride = 0, unsigned rasterLimit = 0);
+    unsigned dpiOverride = 0, unsigned rasterLimit = 0,
+    std::shared_ptr<const WidgetBitmap>* retainedFrame = nullptr);
 void ForgetAcrylicWindow(HWND window);
 void InvalidateAcrylicWallpaper();
 

@@ -10,9 +10,12 @@
 #include <dwmapi.h>
 #include <d2d1.h>
 #include <d3d11.h>
+#include <roapi.h>
 #include <windows.graphics.capture.interop.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <shellapi.h>
 #include <uiautomation.h>
@@ -282,7 +285,8 @@ bool Eligible(HWND target, chat::ChatWindow* mainChat = nullptr) {
 // grayscale backing surface, and PrintWindow can enter Qt while it is in a
 // show/minimize callback. WGC works on the already committed DWM frame.
 bool CaptureCompositedWindow(HWND window, const RECT& raw, const RECT& bounds, Bitmap& output) {
-    using namespace winrt::Windows::Graphics;
+    namespace Capture = winrt::Windows::Graphics::Capture;
+    namespace GraphicsDirectX = winrt::Windows::Graphics::DirectX;
     using Access = ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
     const HRESULT initialized = RoInitialize(RO_INIT_MULTITHREADED);
     if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return false;
@@ -295,14 +299,14 @@ bool CaptureCompositedWindow(HWND window, const RECT& raw, const RECT& bounds, B
             nullptr, 0, D3D11_SDK_VERSION, device.put(), nullptr, context.put()))) return false;
         winrt::com_ptr<::IInspectable> inspectable;
         winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(), inspectable.put()));
-        auto graphics = inspectable.as<DirectX::Direct3D11::IDirect3DDevice>();
+        auto graphics = inspectable.as<GraphicsDirectX::Direct3D11::IDirect3DDevice>();
         auto factory = winrt::get_activation_factory<Capture::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
         Capture::GraphicsCaptureItem item{nullptr};
         winrt::check_hresult(factory->CreateForWindow(window, winrt::guid_of<Capture::GraphicsCaptureItem>(), winrt::put_abi(item)));
         const auto size = item.Size();
         if (!SnapshotBytes(size.Width, size.Height)) return false;
         auto pool = Capture::Direct3D11CaptureFramePool::CreateFreeThreaded(graphics,
-            DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, size);
+            GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, size);
         auto session = pool.CreateCaptureSession(item);
         try { session.IsCursorCaptureEnabled(false); } catch (...) {}
         try { session.IsBorderRequired(false); } catch (...) {}

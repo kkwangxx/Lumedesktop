@@ -484,7 +484,7 @@ struct DockSession::Impl {
         p.open = [](const dock::Entry& entry) { OpenOrganizerTarget(OrganizerWide(entry.path)); };
         p.icon = [this](const std::string& path) { return icons.Find(OrganizerWide(path)); };
         p.visibility = [this] { UpdateIcons(); };
-        p.searchUpdated = [this] { return searchIndex.Read(desktopQuery).revision != desktopResults.revision; };
+        p.searchUpdated = [this] { return searchIndex.Revision() != desktopResults.revision; };
         p.rebuildSearch = [this] { searchIndex.Request(desktopQuery, true); };
         p.searchStatus = [this] {
             if (desktopResults.indexing) return std::wstring(L"正在建立索引…");

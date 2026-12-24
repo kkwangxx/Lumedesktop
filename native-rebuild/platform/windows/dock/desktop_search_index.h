@@ -19,6 +19,7 @@ public:
     ~DesktopSearchIndex();
     void Request(std::string query, bool rebuild = false);
     Results Read(const std::string& query) const;
+    unsigned Revision() const;
     void Stop();
 private:
     struct Impl;
