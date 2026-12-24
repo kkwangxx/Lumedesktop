@@ -30,7 +30,7 @@ export function organizerNotice(state,{previousStatus,hasInlineStatus=false}={})
   return null;
 }
 export function organizerPage(state,tab='settings'){
-  const description=t('点击桌面搜索条打开 Windows 搜索。','Click the desktop search bar to open Windows Search.');
+  const description=t('在桌面搜索已安装的应用和本机文件。','Find installed apps and local files from the desktop.');
   const disabled=state.organizerStatus==='saving',p=state.organizer;
   const body=tab==='settings'?
     settingsGroup(`<div class="setting-row organizer-title-row">
@@ -46,7 +46,7 @@ export function organizerPage(state,tab='settings'){
     `<div class="setting-row"><label>${t('自动收纳新图标','Collect new icons')}</label>${toggle(p.collectNew??true,t('自动收纳新图标','Collect new icons'),'organizer-collect-new',disabled)}</div>`,t('自动收纳','Automatic collection'))+
     settingsReset('organizer-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3>
-      <p>${t('使用 Windows 搜索查找应用、文件和系统设置。搜索范围随 Windows 设置。','Find apps, files, and system settings with Windows Search. Results follow your Windows settings.')}</p>
+      <p>${t('点击搜索条后输入名称，结果就在卡片旁显示。首次搜索会建立本地索引，按 F5 可重建。解锁后可拖动卡片边缘调整大小。','Type a name to see results beside the search bar. Your first search starts a local index. Press F5 to rebuild it. Unlock the card to resize it by dragging an edge.')}</p>
       <p>${t('启动台默认显示桌面图标和手动添加的项目。Dock 中的启动台默认全屏打开，点击其中的加号可添加项目或新建收纳。','Launchpad shows desktop icons and manually added items. Open it from the Dock for the full-screen view. Use the plus button there to add items or create a collection.')}</p>
       <p>${t('在收纳内右键单击项目，可以将它移出收纳，保留原文件。','Right-click an item in a collection to remove it while keeping the original file.')}</p>
       <p>${t('开启「自动收纳新图标」后，桌面上新出现的项目会自动收集到「新增」；关闭后不再自动收集到「新增」。','When Collect new icons is enabled, new desktop items are collected in New. When it is disabled, new items are no longer collected there.')}</p>

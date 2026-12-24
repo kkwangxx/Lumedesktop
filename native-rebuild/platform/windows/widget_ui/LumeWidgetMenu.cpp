@@ -1294,9 +1294,18 @@ UINT DockPopup(HWND owner, POINT position, bool frosted, bool none, bool startPi
 }
 }
 
-UINT LumeWidgetMenu::ShowLaunchpadMaterial(HWND owner, POINT position, bool frosted, bool none, bool acrylic)
+UINT LumeWidgetMenu::ShowLaunchpadMaterial(HWND owner, POINT position, bool frosted, bool none, bool acrylic, int iconScale)
 {
-    return ShowPopup(owner, position, MenuKind::Material, 0, 0, 100, false, nullptr,
+    std::vector<MenuItem> sizes;
+    for (const int scale : {50, 60, 70, 80, 90, 100, 110, 120}) {
+        sizes.push_back({std::to_wstring(scale) + L"%", LaunchpadIconScaleFirst + static_cast<UINT>(scale - 50),
+            MenuKind::Root, MenuIcon::None, false, iconScale == scale});
+    }
+    const std::vector<MenuItem> items{
+        {L"材质设置", 0, MenuKind::Material, MenuIcon::Material},
+        {L"启动台图标大小", 0, MenuKind::Size, MenuIcon::Size, false, false, true, std::move(sizes)}
+    };
+    return ShowPopup(owner, position, MenuKind::Root, 0, 0, 100, false, &items,
         MaterialMenu::Widget(frosted, none).WithAcrylic(true, acrylic));
 }
 

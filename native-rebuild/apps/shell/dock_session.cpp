@@ -1,3 +1,4 @@
+#include "platform/windows/dock/desktop_search_index.h"
 #include <winsock2.h>
 #include <iptypes.h>
 #include "apps/shell/dock_session.h"
@@ -389,6 +390,10 @@ struct DockSession::Impl {
     }
     LaunchpadWindow launchpad;
     LaunchpadWindow collectionPopup;
+    DesktopSearchIndex searchIndex;
+    DesktopSearchIndex::Results desktopResults;
+    std::string desktopQuery;
+    LaunchpadWindow searchPopup;
     static inline Impl* current = nullptr;
     Impl(HINSTANCE i, DockSessionOptions o, Notify n, std::function<void()> manager, std::function<void()> settings,
          std::function<bool()> visible, settings::IFileStore* f)
@@ -418,7 +423,8 @@ struct DockSession::Impl {
               },
               [this] { ActiveDock().DragLeave(); },
               [this](POINT point) { LaunchpadMaterialMenu(point); }}, LaunchpadWindow::Presentation::Fullscreen),
-          collectionPopup(i, PopupPorts(), LaunchpadWindow::Presentation::CollectionPopup) {
+          collectionPopup(i, PopupPorts(), LaunchpadWindow::Presentation::CollectionPopup),
+          searchPopup(i, SearchPorts()) {
         std::wstring module(32768, L'\0');
         const auto moduleLength = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
         if (moduleLength && moduleLength < module.size()) {
@@ -466,6 +472,26 @@ struct DockSession::Impl {
         addMembers(prefs.collections);
         addMembers(organizerCollections);
         return result;
+    }
+    LaunchpadPorts SearchPorts() {
+        LaunchpadPorts p;
+        p.filter = [this](const auto&, const std::string& query) {
+            desktopQuery = query;
+            searchIndex.Request(query);
+            desktopResults = searchIndex.Read(query);
+            return desktopResults.entries;
+        };
+        p.open = [](const dock::Entry& entry) { OpenOrganizerTarget(OrganizerWide(entry.path)); };
+        p.icon = [this](const std::string& path) { return icons.Find(OrganizerWide(path)); };
+        p.visibility = [this] { UpdateIcons(); };
+        p.searchUpdated = [this] { return searchIndex.Read(desktopQuery).revision != desktopResults.revision; };
+        p.rebuildSearch = [this] { searchIndex.Request(desktopQuery, true); };
+        p.searchStatus = [this] {
+            if (desktopResults.indexing) return std::wstring(L"正在建立索引…");
+            if (desktopResults.limited) return std::wstring(L"部分文件已索引");
+            return std::wstring{};
+        };
+        return p;
     }
     LaunchpadPorts PopupPorts() {
         LaunchpadPorts p;
@@ -716,7 +742,7 @@ struct DockSession::Impl {
     }
     void UpdateIcons() {
         if (!helper) return;
-        if (!prefs.enabled && !launchpad.Visible()) { icons.Suspend(); return; }
+        if (!prefs.enabled && !launchpad.Visible() && !searchPopup.Visible()) { icons.Suspend(); return; }
         std::vector<std::wstring> paths;
         for (const auto& item : items) {
             if (item.kind == dock::Kind::Collection) {
@@ -732,6 +758,7 @@ struct DockSession::Impl {
                 for (const auto& path : entry.previewPaths) paths.push_back(OrganizerWide(path));
             else paths.push_back(OrganizerWide(entry.path));
         }
+        for (const auto& entry : searchPopup.PageEntries()) paths.push_back(OrganizerWide(entry.path));
         // Keep collection previews warm before the rest of a large launchpad.
         for (const auto& collection : prefs.collections) {
             const auto members = dock::CollectionItems(collection, pathKey);
@@ -997,7 +1024,7 @@ struct DockSession::Impl {
                                        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         if (!gameIdle) {
             SetTimer(helper, PollTimer, 3000, nullptr);
-            SetTimer(helper, PrepareTimer, 2500, nullptr);
+            SetTimer(helper, PrepareTimer, 100, nullptr);
         }
         return true;
     }
@@ -1069,7 +1096,7 @@ struct DockSession::Impl {
         if (self && message == IconsUpdated) {
             self->iconNotificationPending->store(false);
             for (std::size_t slot = 0; slot < self->projected.size(); ++slot) self->docks[slot]->RequestPaint();
-            self->launchpad.Invalidate(); self->collectionPopup.Invalidate(); return 0;
+            self->launchpad.Invalidate(); self->collectionPopup.Invalidate(); self->searchPopup.Invalidate(); return 0;
         }
         if (self && message == WM_TIMER && w == PrepareTimer) {
             KillTimer(hwnd, PrepareTimer);
@@ -1101,6 +1128,7 @@ struct DockSession::Impl {
             }
             ready = false;
             launchpad.Stop();
+            searchPopup.Stop();
             collectionPopup.Stop();
             StopDocks();
             DestroyHelper(true);
@@ -1193,11 +1221,12 @@ struct DockSession::Impl {
             KillTimer(helper,SettleTimer);
             KillTimer(helper,PrepareTimer);
             launchpad.Hide();
+            searchPopup.Hide();
             collectionPopup.Hide();
             playing.reset(); playingCheckedAt=0;
         } else {
             SetTimer(helper,PollTimer,3000,nullptr);
-            SetTimer(helper,PrepareTimer,2500,nullptr);
+            SetTimer(helper,PrepareTimer,100,nullptr);
             Refresh(true);
         }
         if (prefs.summonMode == dock::SummonMode::Edge) UpdateSummonTriggers(true);
@@ -1292,6 +1321,7 @@ struct DockSession::Impl {
         return ShowLaunchpad(ActiveDock().ScreenBounds(), prefs.edge);
     }
     bool ShowLaunchpad(RECT anchor, dock::Edge edge) {
+        searchPopup.Hide();
         collectionPopup.Hide();
         controlCenter.Close();
         if (launchpad.SetAppearance(prefs.launchpadScale, prefs.launchpadIconScale) &&
@@ -1299,12 +1329,12 @@ struct DockSession::Impl {
         error = "launchpad"; Changed(false);
         return false;
     }
-    void OpenWindowsSearch() {
+    bool OpenDesktopSearch(HWND anchor, RECT bounds) {
+        if (stopped || gameIdle || !CreateHelper(prefs.enabled)) return false;
         launchpad.Hide();
         collectionPopup.Hide();
         controlCenter.Close();
-        EndSummon();
-        SendWindowsShortcut('S');
+        return searchPopup.ShowDesktopSearch(anchor, bounds);
     }
     void OpenWindowsStart(bool quickLinks) {
         launchpad.Hide();
@@ -1711,8 +1741,14 @@ struct DockSession::Impl {
     }
     void LaunchpadMaterialMenu(POINT point) {
         const UINT command = Menu([&] {
-            return LumeWidgetMenu::ShowLaunchpadMaterial(launchpad.Handle(), point, prefs.frosted, prefs.transparent, prefs.acrylic);
+            return LumeWidgetMenu::ShowLaunchpadMaterial(launchpad.Handle(), point, prefs.frosted, prefs.transparent, prefs.acrylic, prefs.launchpadIconScale);
         });
+        if (command >= LumeWidgetMenu::LaunchpadIconScaleFirst && command <= LumeWidgetMenu::LaunchpadIconScaleFirst + 70) {
+            auto next = prefs;
+            next.launchpadIconScale = 50 + static_cast<int>(command - LumeWidgetMenu::LaunchpadIconScaleFirst);
+            Update(std::move(next));
+            return;
+        }
         if (command && !RequestMenuMaterial(command, launchpad.Handle())) ApplyDockMenuCommand(command, {});
     }
     void EntryMenu(const dock::Entry& entry, POINT point) {
@@ -2138,6 +2174,8 @@ struct DockSession::Impl {
         animation.Stop();
         ready = false;
         launchpad.Stop();
+        searchPopup.Stop();
+        searchIndex.Stop();
         collectionPopup.Stop();
         StopDocks();
         DestroyHelper();
@@ -2158,7 +2196,7 @@ HWND DockSession::Handle() const { return impl_->ActiveDock().Handle(); }
 void DockSession::SetGameIdle(bool idle) { impl_->SetGameIdle(idle); }
 void DockSession::Refresh() { impl_->Refresh(); }
 bool DockSession::ToggleLaunchpad() { return impl_->ToggleLaunchpad(); }
-void DockSession::OpenWindowsSearch() { impl_->OpenWindowsSearch(); }
+bool DockSession::OpenDesktopSearch(HWND anchor, RECT bounds) { return impl_->OpenDesktopSearch(anchor, bounds); }
 const dock::Preferences& DockSession::Snapshot() const { return impl_->prefs; }
 void DockSession::Shutdown() { impl_->Shutdown(); }
 }  // namespace lume::shell

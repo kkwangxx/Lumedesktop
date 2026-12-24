@@ -152,7 +152,7 @@ test('organizer settings explain reference-only removal and confirmed state',()=
   assert.match(card({id:'organizer',title:'图标收纳'},state,true),/aria-checked="true"[^>]*data-action="organizer-toggle"/);
   assert.match(html,/data-select-value="frosted-glass"/);
   const details=organizerPage(state,'details');
-  assert.match(details,/Windows 搜索查找应用、文件和系统设置。搜索范围随 Windows 设置/);
+  assert.match(details,/首次搜索会建立本地索引，按 F5 可重建/);
   assert.match(details,/启动台默认显示桌面图标和手动添加的项目/);
   assert.match(details,/右键单击项目.*移出收纳.*保留原文件/);
   assert.doesNotMatch(details,/删除设置/);

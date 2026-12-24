@@ -127,7 +127,7 @@ void SearchEntryDragRegression(){
     const POINT destination{monitor.rcWork.left+120,monitor.rcWork.top+100};
     const auto exercise=[&](bool locked){
         shell::OrganizerSession session(GetModuleHandleW(nullptr),path,{},[]{},&files);
-        session.SetWindowsSearchOpener([&]{++opens;});
+        session.SetDesktopSearchOpener([&](HWND, RECT){++opens;});
         Expect(session.Restore()&&session.Handle(),"restore the desktop search card");
         const auto hwnd=session.Handle();
         RECT before{};

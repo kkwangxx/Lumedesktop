@@ -88,6 +88,8 @@ bool Encode(const State& state,std::string& output){
                 row["desktopRole"]=collection.desktopRole==DesktopRole::Applications?"applications":"files";
             if(!collection.dismissed.empty())row["dismissed"]=collection.dismissed;
             if(collection.glassSlot)row["glassSlot"]=collection.glassSlot;
+            if(collection.searchCardWidth!=SearchCardWidth)row["searchCardWidth"]=collection.searchCardWidth;
+            if(collection.searchCardHeight!=SearchCardHeight)row["searchCardHeight"]=collection.searchCardHeight;
             collections.push_back(std::move(row));
         }
         Json document{{"version",2},{"collections",std::move(collections)}};
@@ -162,7 +164,7 @@ bool Decode(std::string_view text,State& output,const TextKey& pathKey){
         }
         for(const auto& input:rows){
             if(!HasKeys(input,{"id","version","title","bounds","enabled","mode","layout","items"},
-                    {"locked","frosted","transparent","acrylic","parent","active","iconScale","iconSpacing","showNames","accent","desktopRole","dismissed","glassSlot"})||
+                    {"locked","frosted","transparent","acrylic","parent","active","iconScale","iconSpacing","showNames","accent","desktopRole","dismissed","glassSlot","searchCardWidth","searchCardHeight"})||
                 input.contains("locked")!=input.contains("frosted")||
                 !input.at("id").is_string()||!input.at("title").is_string()||
                 !input.at("enabled").is_boolean()||!input.at("items").is_array()||
@@ -222,6 +224,16 @@ bool Decode(std::string_view text,State& output,const TextKey& pathKey){
             if(input.contains("glassSlot")){
                 if(!input.at("glassSlot").is_number_integer())return false;
                 collection.glassSlot=input.at("glassSlot").get<int>();
+            }
+            if(input.contains("searchCardWidth")){
+                const auto& size=input.at("searchCardWidth");
+                if(!size.is_number_integer()||size<MinSearchCardWidth||size>MaxSearchCardWidth)return false;
+                collection.searchCardWidth=size.get<int>();
+            }
+            if(input.contains("searchCardHeight")){
+                const auto& size=input.at("searchCardHeight");
+                if(!size.is_number_integer()||size<MinSearchCardHeight||size>MaxSearchCardHeight)return false;
+                collection.searchCardHeight=size.get<int>();
             }
             collection.parent=input.value("parent",std::string{});
             collection.active=input.value("active",std::string{});

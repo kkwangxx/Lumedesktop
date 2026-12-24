@@ -37,6 +37,9 @@ struct LaunchpadPorts {
     std::function<void(POINT screen)> backgroundContext;
     // The maximize button toggled the full work-area launchpad (persist it).
     std::function<void(bool maximized)> maximized;
+    std::function<bool()> searchUpdated;
+    std::function<void()> rebuildSearch;
+    std::function<std::wstring()> searchStatus;
 };
 // A paged glass grid above the Dock with a native search box. It springs open
 // from the Dock and fades out on close. Items can be dragged to rearrange,
@@ -63,6 +66,7 @@ public:
     // pay the material start-up during its opening animation.
     bool Prepare(RECT dock, bool frosted, dock::Edge edge = dock::Edge::Bottom, bool transparent = false, bool acrylic = false);
     // Animated close; Visible() is false immediately.
+    bool ShowDesktopSearch(HWND anchor, RECT bounds);
     void Hide();
     bool Visible() const;
     // Re-reads entries, keeping the query and clamping the page.

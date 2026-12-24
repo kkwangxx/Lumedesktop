@@ -9,6 +9,11 @@
 #include "dock_genie_packet.h"
 #include <dwmapi.h>
 #include <d2d1.h>
+#include <d3d11.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <shellapi.h>
 #include <uiautomation.h>
 #include <algorithm>
@@ -273,6 +278,76 @@ bool Eligible(HWND target, chat::ChatWindow* mainChat = nullptr) {
         !wcscmp(name,L"Progman") || !wcscmp(name,L"WorkerW")) return false;
     return true;
 }
+// Capture the composited Qt surface. GDI window DCs can return only the
+// grayscale backing surface, and PrintWindow can enter Qt while it is in a
+// show/minimize callback. WGC works on the already committed DWM frame.
+bool CaptureCompositedWindow(HWND window, const RECT& raw, const RECT& bounds, Bitmap& output) {
+    using namespace winrt::Windows::Graphics;
+    using Access = ::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess;
+    const HRESULT initialized = RoInitialize(RO_INIT_MULTITHREADED);
+    if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return false;
+    struct Apartment { bool owns; ~Apartment() { if (owns) RoUninitialize(); } } apartment{SUCCEEDED(initialized)};
+    try {
+        if (!Capture::GraphicsCaptureSession::IsSupported()) return false;
+        winrt::com_ptr<ID3D11Device> device;
+        winrt::com_ptr<ID3D11DeviceContext> context;
+        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            nullptr, 0, D3D11_SDK_VERSION, device.put(), nullptr, context.put()))) return false;
+        winrt::com_ptr<::IInspectable> inspectable;
+        winrt::check_hresult(CreateDirect3D11DeviceFromDXGIDevice(device.as<IDXGIDevice>().get(), inspectable.put()));
+        auto graphics = inspectable.as<DirectX::Direct3D11::IDirect3DDevice>();
+        auto factory = winrt::get_activation_factory<Capture::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+        Capture::GraphicsCaptureItem item{nullptr};
+        winrt::check_hresult(factory->CreateForWindow(window, winrt::guid_of<Capture::GraphicsCaptureItem>(), winrt::put_abi(item)));
+        const auto size = item.Size();
+        if (!SnapshotBytes(size.Width, size.Height)) return false;
+        auto pool = Capture::Direct3D11CaptureFramePool::CreateFreeThreaded(graphics,
+            DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 1, size);
+        auto session = pool.CreateCaptureSession(item);
+        try { session.IsCursorCaptureEnabled(false); } catch (...) {}
+        try { session.IsBorderRequired(false); } catch (...) {}
+        session.StartCapture();
+        Capture::Direct3D11CaptureFrame frame{nullptr};
+        const auto deadline = GetTickCount64() + 48;
+        do {
+            frame = pool.TryGetNextFrame();
+            if (frame) break;
+            Sleep(1);
+        } while (GetTickCount64() < deadline);
+        if (!frame) return false;
+        winrt::com_ptr<ID3D11Texture2D> texture;
+        winrt::check_hresult(frame.Surface().as<Access>()->GetInterface(__uuidof(ID3D11Texture2D), texture.put_void()));
+        D3D11_TEXTURE2D_DESC desc{};
+        texture->GetDesc(&desc);
+        const auto content = frame.ContentSize();
+        const bool fullWindow = content.Width == raw.right - raw.left && content.Height == raw.bottom - raw.top;
+        const int x = fullWindow ? bounds.left - raw.left : 0;
+        const int y = fullWindow ? bounds.top - raw.top : 0;
+        if (x < 0 || y < 0 || x + output.width > content.Width || y + output.height > content.Height ||
+            x + output.width > static_cast<int>(desc.Width) || y + output.height > static_cast<int>(desc.Height)) return false;
+        desc.Width = static_cast<UINT>(output.width);
+        desc.Height = static_cast<UINT>(output.height);
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.BindFlags = desc.MiscFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        winrt::com_ptr<ID3D11Texture2D> staging;
+        winrt::check_hresult(device->CreateTexture2D(&desc, nullptr, staging.put()));
+        const D3D11_BOX area{static_cast<UINT>(x), static_cast<UINT>(y), 0,
+            static_cast<UINT>(x + output.width), static_cast<UINT>(y + output.height), 1};
+        context->CopySubresourceRegion(staging.get(), 0, 0, 0, 0, texture.get(), 0, &area);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        winrt::check_hresult(context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped));
+        const auto stride = static_cast<std::size_t>(output.width) * 4;
+        for (int row = 0; row < output.height; ++row)
+            std::memcpy(static_cast<unsigned char*>(output.bits) + row * stride,
+                static_cast<const unsigned char*>(mapped.pData) + static_cast<std::size_t>(row) * mapped.RowPitch, stride);
+        context->Unmap(staging.get(), 0);
+        frame.Close();
+        session.Close();
+        pool.Close();
+        return true;
+    } catch (...) { return false; }
+}
 // Called on the target GUI thread, including restore's post-WM_WINDOWPOSCHANGED
 // hook. PrintWindow therefore cannot deadlock waiting for this same GUI thread.
 bool Capture(Animation& a) {
@@ -293,13 +368,7 @@ bool Capture(Animation& a) {
     Bitmap buffer;
     if (!direct && !buffer.Create(rawW,rawH)) return false;
     if (a.captureWindowSurface) {
-        // Windows' window DC avoids re-entering WeChat's Qt message procedure
-        // from its own show/minimize callback. Never sample the desktop DC.
-        HDC source = GetWindowDC(a.target);
-        if (!source) return false;
-        const bool copied = BitBlt(a.image.dc, 0, 0, w, h, source, ox, oy, SRCCOPY) != FALSE;
-        ReleaseDC(a.target, source);
-        if (!copied) return false;
+        if (!CaptureCompositedWindow(a.target, raw, a.rect, a.image)) return false;
     } else if (!PrintWindow(a.target,direct?a.image.dc:buffer.dc,2 /*PW_RENDERFULLCONTENT*/)) return false;
     GdiFlush();
 
@@ -1013,7 +1082,7 @@ void Shown(HWND hwnd,UINT message,WPARAM w,LPARAM parameter) {
         restore->captureAttempted=true;
         restore->ready=Capture(*restore);
         if (!restore->ready && restore->captureAfterShow) {
-            if (restore->kind==Kind::Restore) restore->ready=RestoreSnapshot(*restore);
+            if (restore->kind==Kind::Restore || restore->captureWindowSurface) restore->ready=RestoreSnapshot(*restore);
             if (!restore->ready) {
                 restore->capturing=false;
                 return;

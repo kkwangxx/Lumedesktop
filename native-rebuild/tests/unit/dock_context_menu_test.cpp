@@ -802,10 +802,7 @@ void Scenario() {
         SendMessageW(launchpad, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(8, 8));
         SendMessageW(launchpad, WM_LBUTTONUP, 0, MAKELPARAM(8, 8));
         Check(!IsWindowVisible(launchpad), "clicking blank space dismisses the full-screen launchpad");
-        session.OpenWindowsSearch();
-        Check(startEvents == std::vector<int>{VK_LWIN, 'S', -'S', -VK_LWIN},
-              "desktop search opens the native Windows search surface");
-        startEvents.clear();
+
         for (const std::size_t index : {0u, 1u, 2u, 3u}) {
             const auto slot = DockWindow::Slot(items, index);
             RightClick(session, slot.x + slot.width / 2, 50);
