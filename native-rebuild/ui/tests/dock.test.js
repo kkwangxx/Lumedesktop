@@ -35,7 +35,8 @@ test('Dock state with launchpad window fields still reaches the settings page',(
 test('Dock keeps its toggle and the removed menu bar has no entry',()=>{
   const index=modules.findIndex(item=>item.id==='dock');
   assert.ok(index>=0,'dock entry exists');
-  assert.equal(modules[index+1].id,'organizer');
+  assert.equal(modules.some(item=>item.id==='organizer'),false);
+  assert.match(dockPage(initialState(),'settings'),/data-open="organizer"/);
   assert.equal(modules[index].title,'Dock');assert.equal(modules[index].toggle,true);
   const state={...initialState(),dock:{...initialState().dock,enabled:true},dockStatus:'idle'};
   assert.match(card(modules[index],state),/aria-checked="true"[^>]*data-action="dock-toggle"/);
