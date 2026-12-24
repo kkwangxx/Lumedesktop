@@ -1,9 +1,7 @@
-import {settingsFrame,settingsSelect,settingsGroup,syncSettingsSelect,settingsReset,syncSettingsControlBusy} from './settings-frame.js';
-import {glassSettingsSection} from './glass-settings.js';
+import {settingsFrame,settingsGroup,settingsReset,syncSettingsControlBusy} from './settings-frame.js';
 import {escapeHTML,toggle} from './dom.js';
 import {t} from './localization.js';
 import {organizerDisplayedEnabled} from './state.js';
-const materials=()=>[['liquid-glass',t('液态玻璃','Liquid glass')],['frosted-glass',t('磨砂玻璃','Frosted glass')],['acrylic',t('亚克力材质','Acrylic')],['none',t('无材质','No material')]];
 export function organizerStatus(state){
   if(state.organizerStatus==='saving')return typeof state.organizerPending==='boolean'
     ? state.organizerPending?t('正在开启...','Starting...'):t('正在关闭...','Stopping...')
@@ -30,28 +28,30 @@ export function organizerNotice(state,{previousStatus,hasInlineStatus=false}={})
   return null;
 }
 export function organizerPage(state,tab='settings'){
-  const description=t('在桌面搜索已安装的应用和本机文件。','Find installed apps and local files from the desktop.');
+  const description=t('管理启动台中的收纳分组。','Manage collections in Launchpad.');
   const disabled=state.organizerStatus==='saving',p=state.organizer;
+  const switchLabel=t('启用启动台收纳','Enable Launchpad collections');
+  const switchControl=toggle(organizerDisplayedEnabled(state),switchLabel,'organizer-toggle',disabled)
+    .replace('<button ',`<button aria-busy="${disabled}" `);
   const body=tab==='settings'?
-    settingsGroup(`<div class="setting-row organizer-title-row">
+    settingsGroup(`<div class="setting-row">
+      <label>${switchLabel}</label><div class="Toggle"><span class="organizer-pending" data-organizer-pending role="status" ${disabled?'':'hidden'}>${disabled?escapeHTML(organizerStatus(state)):''}</span>${switchControl}</div>
+    </div><div class="setting-row organizer-title-row">
       <button type="button" id="organizer-title" class="organizer-collection-name" data-organizer-title
         title="${escapeHTML(t('双击或按 F2 编辑名称','Double-click or press F2 to edit the name'))}"
         ${!canEditTitle(state)?'disabled':''}>${escapeHTML(p.title)}</button>
       <input type="text" class="organizer-title-input" data-organizer-title-input
         aria-label="${escapeHTML(t('收纳名称','Collection name'))}" maxlength="160" hidden>
     </div>`,t('名称','Name'))+
-    settingsGroup(`<div class="setting-row"><label for="organizer-material">${t('材质设置','Material')}</label>${settingsSelect('organizer-material',t('材质设置','Material'),p.material,materials(),disabled)}</div>`,t('材质','Material'))+
-    glassSettingsSection('organizer')+
     settingsGroup(
     `<div class="setting-row"><label>${t('自动收纳新图标','Collect new icons')}</label>${toggle(p.collectNew??true,t('自动收纳新图标','Collect new icons'),'organizer-collect-new',disabled)}</div>`,t('自动收纳','Automatic collection'))+
     settingsReset('organizer-reset',disabled,{currentStyle:true}):
     `<div class="settings-details"><h3>${t('功能说明','About this widget')}</h3>
-      <p>${t('点击搜索条后输入名称，结果就在卡片旁显示。首次搜索会建立本地索引，按 F5 可重建。解锁后可拖动卡片边缘调整大小。','Type a name to see results beside the search bar. Your first search starts a local index. Press F5 to rebuild it. Unlock the card to resize it by dragging an edge.')}</p>
-      <p>${t('启动台默认显示桌面图标和手动添加的项目。Dock 中的启动台默认全屏打开，点击其中的加号可添加项目或新建收纳。','Launchpad shows desktop icons and manually added items. Open it from the Dock for the full-screen view. Use the plus button there to add items or create a collection.')}</p>
+      <p>${t('启动台默认显示桌面图标和手动添加的项目。从 Dock 点开启动台后，点击加号可添加项目或新建收纳。','Launchpad shows desktop icons and manually added items. Open it from the Dock and use the plus button to add items or create a collection.')}</p>
       <p>${t('在收纳内右键单击项目，可以将它移出收纳，保留原文件。','Right-click an item in a collection to remove it while keeping the original file.')}</p>
       <p>${t('开启「自动收纳新图标」后，桌面上新出现的项目会自动收集到「新增」；关闭后不再自动收集到「新增」。','When Collect new icons is enabled, new desktop items are collected in New. When it is disabled, new items are no longer collected there.')}</p>
     </div>`;
-  return settingsFrame({title:t('桌面搜索','Desktop search'),description,tab,body,status:organizerStatus(state),error:state.organizerStatus==='error',scope:'organizer'});
+  return settingsFrame({title:t('启动台收纳','Launchpad collections'),description,tab,body,status:organizerStatus(state),error:state.organizerStatus==='error',scope:'organizer'});
 }
 const titleEdits=new WeakMap();
 const canEditTitle=state=>!['loading','saving','unavailable'].includes(state.organizerStatus) && !!state.organizer.selectedCollectionId;
@@ -132,7 +132,6 @@ export function syncOrganizerControls(root,state){
   root.querySelectorAll('[data-organizer-pending]').forEach(label=>{
     label.textContent=disabled?organizerStatus(state):'';label.hidden=!disabled;
   });
-  syncSettingsSelect(root,'organizer-material',state.organizer.material,materials(),disabled);
   const title=root.querySelector('[data-organizer-title]');
   if(title) {
     if(title.textContent!==state.organizer.title)title.textContent=state.organizer.title;

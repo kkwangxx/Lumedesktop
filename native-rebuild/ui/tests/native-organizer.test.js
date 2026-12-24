@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createBridge,validHostMessage} from '../bridge.js';
 import {initialState,reduce} from '../state.js';
-import {card,home} from '../pages.js';
+import {home} from '../pages.js';
+import {dockPage} from '../dock.js';
 import {modules,widgets} from '../catalog.js';
 import {organizerPage,organizerNotice,organizerStatus} from '../organizer.js';
 import {setLanguage} from '../localization.js';
@@ -13,10 +14,11 @@ const message=(fields={})=>{
   value.collections=fields.collections??[{id:'default',title:value.title,enabled:value.enabled,running:value.running,count:value.count}];
   return value;
 };
-test('home exposes Dock, organizer and desktop widgets',()=>{
-  assert.deepEqual(modules.map(item=>item.id),['dock','organizer']);
+test('home exposes Dock and desktop widgets, with collection settings under Dock',()=>{
+  assert.deepEqual(modules.map(item=>item.id),['dock']);
   const desktop=home(initialState());
-  assert.doesNotMatch(desktop,/轮盘菜单|灵动岛|登录|壁纸|便签|任务栏美化/);
+  assert.doesNotMatch(desktop,/轮盘菜单|灵动岛|登录|壁纸|便签|任务栏美化|桌面搜索|desktop-preview-search|data-open="organizer"/);
+  assert.match(dockPage(initialState(),'settings'),/data-open="organizer"/);
   for(const item of [...modules,...widgets])assert.ok(desktop.includes(`data-open="${item.id}"`));
 });
 test('organizer bridge and state use a strict native contract',()=>{
@@ -148,17 +150,16 @@ test('organizer validates selected collection data separately from the module sw
 test('organizer settings explain reference-only removal and confirmed state',()=>{
   const state=reduce(initialState(),{type:'host',message:message({enabled:true,running:true,count:7,locked:true,material:'frosted-glass',width:520,height:400})});
   const html=organizerPage(state);
-  assert.doesNotMatch(html,/data-action="organizer-toggle"/);
-  assert.match(card({id:'organizer',title:'图标收纳'},state,true),/aria-checked="true"[^>]*data-action="organizer-toggle"/);
-  assert.match(html,/data-select-value="frosted-glass"/);
+  assert.match(organizerPage(state),/aria-checked="true"[^>]*data-action="organizer-toggle"/);
+  assert.doesNotMatch(html,/organizer-material/);
   const details=organizerPage(state,'details');
-  assert.match(details,/首次搜索会建立本地索引，按 F5 可重建/);
+  assert.doesNotMatch(details,/桌面搜索|索引/);
   assert.match(details,/启动台默认显示桌面图标和手动添加的项目/);
   assert.match(details,/右键单击项目.*移出收纳.*保留原文件/);
   assert.doesNotMatch(details,/删除设置/);
   assert.doesNotMatch(html,/未接入/);
   const pending=reduce(state,{type:'request',scope:'organizer'});
-  assert.match(card({id:'organizer',title:'图标收纳'},pending,true),/data-action="organizer-toggle" disabled/);
+  assert.match(organizerPage(pending),/data-action="organizer-toggle" disabled/);
   assert.equal(organizerNotice(pending),null);
   const closed=reduce(pending,{type:'host',message:message({enabled:false,running:false,result:'applied',saved:true,loadStatus:'loaded'})});
   assert.match(organizerNotice(closed,{previousStatus:'saving'}),/已关闭/);
@@ -173,12 +174,12 @@ test('organizer settings omit collected-item statistics while retaining controls
       const html=organizerPage(state);
       assert.equal(state.organizer.count,count,'native count data is still retained');
       assert.doesNotMatch(html,/已收纳项目|Collected items|\d+ 个项目|\d+ items?/);
-      assert.equal((html.match(/class="setting-row(?:\s|")/g)||[]).length,3,'settings expose name, search material and collecting new icons');
-      assert.match(html,/data-organizer-title[\s\S]*id="organizer-material"/);
+      assert.equal((html.match(/class="setting-row(?:\s|")/g)||[]).length,3,'settings expose collection tracking, name and collecting new icons');
+      assert.match(html,/data-action="organizer-toggle"[\s\S]*data-organizer-title/);
       assert.doesNotMatch(html,/data-action="organizer-rename"/);
-      assert.ok(html.indexOf('id="organizer-material"')<html.indexOf('data-action="organizer-collect-new"'));
+      assert.ok(html.indexOf('data-organizer-title')<html.indexOf('data-action="organizer-collect-new"'));
       assert.ok(html.indexOf('data-action="organizer-collect-new"')<html.indexOf('data-action="organizer-reset"'));
-      const groupTitles=language==='zh-CN'?['材质','自动收纳']:['Material','Automatic collection'];
+      const groupTitles=language==='zh-CN'?['名称','自动收纳']:['Name','Automatic collection'];
       assert.ok(html.includes(`<h2>${groupTitles[0]}</h2>`));
       assert.ok(html.includes(`<h2>${groupTitles[1]}</h2>`));
       assert.match(html,/data-settings-scope="organizer"/);
@@ -231,22 +232,22 @@ test('organizer switch immediately shows the requested direction, then settles o
     const confirmed=reduce(initialState(),{type:'host',message:message({enabled:!enabled,running:!enabled})});
     const pending=reduce(confirmed,{type:'request',scope:'organizer',key:'enabled',value:enabled});
     assert.equal(pending.organizer.enabled,!enabled,'request must not overwrite confirmed runtime');
-    assert.match(card({id:'organizer',title:'图标收纳'},pending,true),new RegExp(`aria-checked="${enabled}"`));
-    assert.match(card({id:'organizer',title:'图标收纳'},pending,true),/aria-busy="true"/);
+    assert.match(organizerPage(pending),new RegExp(`aria-checked="${enabled}"`));
+    assert.match(organizerPage(pending),/aria-busy="true"/);
     assert.match(organizerStatus(pending),enabled?/正在开启/:/正在关闭/);
     const snapshot=reduce(pending,{type:'host',message:message({enabled:!enabled,running:!enabled})});
-    assert.match(card({id:'organizer',title:'图标收纳'},snapshot,true),new RegExp(`aria-checked="${enabled}"`));
+    assert.match(organizerPage(snapshot),new RegExp(`aria-checked="${enabled}"`));
     for(const error of ['', 'save','runtime']) {
       const actual=error?!enabled:enabled;
       const applied=reduce(snapshot,{type:'host',message:message({enabled:actual,running:actual,error,result:'applied',saved:!error})});
       assert.equal(applied.organizerPending,null);
-      assert.match(card({id:'organizer',title:'图标收纳'},applied,true),new RegExp(`aria-checked="${actual}"`));
-      assert.doesNotMatch(card({id:'organizer',title:'图标收纳'},applied,true),/aria-busy="true"/);
+      assert.match(organizerPage(applied),new RegExp(`aria-checked="${actual}"`));
+      assert.doesNotMatch(organizerPage(applied),/aria-busy="true"/);
     }
     for(const scope of ['organizer','all']) {
       const disconnected=reduce(pending,{type:'unavailable',scope});
       assert.equal(disconnected.organizerPending,null);
-      assert.match(card({id:'organizer',title:'图标收纳'},disconnected,true),new RegExp(`aria-checked="${!enabled}"`));
+      assert.match(organizerPage(disconnected),new RegExp(`aria-checked="${!enabled}"`));
     }
   }
 });

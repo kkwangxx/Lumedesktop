@@ -29,7 +29,8 @@ public:
         std::vector<std::wstring> desktopRoots={},ShellContextMenu shellContextMenu={});
     ~OrganizerSession();
     // Installs the desktop search entry in place of the old grid windows.
-    void SetDesktopSearchOpener(std::function<void(HWND, RECT)>);
+    // Production exposes collections in Launchpad without creating desktop windows.
+    void UseLaunchpadCollections();
     bool RenameCollection(std::string_view id, std::string_view title);
     bool DeleteCollection(std::string_view id);
     bool RemoveCollectionPath(std::string_view id, std::string_view path);

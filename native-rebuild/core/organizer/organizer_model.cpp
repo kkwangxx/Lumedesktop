@@ -47,8 +47,6 @@ bool ValidCollection(const Collection& collection,const TextKey& pathKey){
     const auto title=SanitizeTitle(collection.title);
     if((collection.id!=DefaultCollectionId&&!ValidId(collection.id))||!title||*title!=collection.title||
         (collection.bounds&&!ValidBounds(*collection.bounds))||
-        collection.searchCardWidth<MinSearchCardWidth||collection.searchCardWidth>MaxSearchCardWidth||
-        collection.searchCardHeight<MinSearchCardHeight||collection.searchCardHeight>MaxSearchCardHeight||
         (collection.mode!=Mode::Expanded&&collection.mode!=Mode::Collapsed)||
         (collection.layout!=Layout::Icons&&collection.layout!=Layout::List)||!ValidAccent(collection.accent)||
         collection.iconScale<50||collection.iconScale>120||

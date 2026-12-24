@@ -347,7 +347,7 @@ struct DesktopApplication::State {
                 [this]{ReminderStatus();Wake();},
                 this->options.verification ? this->options.verificationReminderAllowed : std::function<bool()>{},{},{}}) {
         if(!this->options.verification)
-            organizer.SetDesktopSearchOpener([this](HWND anchor, RECT bounds) { if (!exiting) dock.OpenDesktopSearch(anchor, bounds); });
+            organizer.UseLaunchpadCollections();
         todos->SetChanged([this]{
             if(exiting)return;
             calendar.ForEach([](CalendarSession& session){session.RefreshTodos();});todayTodo.Refresh();

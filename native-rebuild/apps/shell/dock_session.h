@@ -54,7 +54,6 @@ public:
     void SetGameIdle(bool idle);
     // Opens or closes the launchpad; false when the Dock is not running.
     bool ToggleLaunchpad();
-    bool OpenDesktopSearch(HWND anchor, RECT bounds);
     const dock::Preferences& Snapshot() const;
     void Shutdown();
 private:

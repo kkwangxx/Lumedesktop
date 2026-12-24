@@ -444,11 +444,10 @@ AcrylicSettings AcrylicSettingsFor(std::uint32_t scope) { return Runtime().Setti
 
 void PaintAcrylic(WidgetCanvas& canvas, HWND window, std::uint32_t scope,
     WidgetRect bounds, float radius, const POINT* screenOrigin, float innerRadius,
-    unsigned dpiOverride, unsigned rasterLimit, std::shared_ptr<const WidgetBitmap>* retainedFrame) {
+    unsigned dpiOverride, unsigned rasterLimit) {
     if (!window || !std::isfinite(bounds.x) || !std::isfinite(bounds.y) || !std::isfinite(radius) ||
         !std::isfinite(innerRadius) || !std::isfinite(bounds.width) || !std::isfinite(bounds.height) ||
         bounds.width <= 0 || bounds.height <= 0) return;
-    if (retainedFrame && *retainedFrame && canvas.ImageFrame(*retainedFrame, bounds)) return;
     POINT origin{};
     if (screenOrigin) origin = *screenOrigin;
     else if (!ClientToScreen(window, &origin)) return;
@@ -472,7 +471,6 @@ void PaintAcrylic(WidgetCanvas& canvas, HWND window, std::uint32_t scope,
             runtime.Remember(window, key, image);
         } catch (...) {}
     }
-    if (retainedFrame && image) *retainedFrame = image;
     if (!image || !canvas.ImageFrame(image, bounds)) {
         const float alpha = std::max(1.f / 255.f, key.settings.opacity / 100.f);
         if (innerRadius > 0) canvas.AnnularSector(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2,

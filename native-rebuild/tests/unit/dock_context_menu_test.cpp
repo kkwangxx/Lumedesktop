@@ -61,7 +61,7 @@ HWND Find(const wchar_t* name, HWND owner = nullptr) {
     }, reinterpret_cast<LPARAM>(&search));
     return search.result;
 }
-enum class Action { Cancel, Settings, UnpinAfterRefresh, DisableWhileOpen, NewCollection, Rename, Delete, PinLume, AddStart, MaterialLiquid, LaunchpadFrosted };
+enum class Action { Cancel, Settings, UnpinAfterRefresh, DisableWhileOpen, NewCollection, Rename, Delete, PinLume, AddStart, MaterialLiquid };
 struct Drive { DockSession* session; Action action; unsigned opened = 0; HWND rootMenu = nullptr; };
 Drive* drive = nullptr;
 void CALLBACK MenuTimer(HWND, UINT, UINT_PTR timer, DWORD) {
@@ -99,11 +99,6 @@ void CALLBACK MenuTimer(HWND, UINT, UINT_PTR timer, DWORD) {
             PostMessageW(menu, WM_KEYDOWN, VK_DOWN, 0);
         }
         if (drive->action == Action::Delete) PostMessageW(menu, WM_KEYDOWN, VK_DOWN, 0);
-        PostMessageW(menu, WM_KEYDOWN, VK_RETURN, 0);
-        break;
-    case Action::LaunchpadFrosted:
-        PostMessageW(menu, WM_KEYDOWN, VK_HOME, 0);
-        PostMessageW(menu, WM_KEYDOWN, VK_DOWN, 0);
         PostMessageW(menu, WM_KEYDOWN, VK_RETURN, 0);
         break;
     case Action::UnpinAfterRefresh:
@@ -779,29 +774,13 @@ void Scenario() {
         Check(launchpad && GetMonitorInfoW(MonitorFromWindow(launchpad, MONITOR_DEFAULTTONEAREST), &monitor),
               "Dock opens a launchpad on its monitor");
         RECT bounds{};
-        Check(IsWindowVisible(launchpad) && GetWindowRect(launchpad, &bounds) && EqualRect(&bounds, &monitor.rcMonitor),
-              "clicking the Dock opens the launchpad full-screen by default");
-        unsigned launchpadMaterialRequests = 0;
-        session.SetMaterialSelectionHandler([&](PageCommand command, HWND source) {
-            Check(command == PageCommand::DockFrostedGlass && source == launchpad,
-                  "Launchpad background menu sends the selected material from the full-screen owner");
-            ++launchpadMaterialRequests;
-        });
-        Drive materialMenu{&session, Action::LaunchpadFrosted};
-        drive = &materialMenu;
-        const auto materialTimer = SetTimer(nullptr, 0, 20, MenuTimer);
-        Check(materialTimer != 0, "drive the full-screen material menu");
-        SendMessageW(launchpad, WM_RBUTTONUP, 0, MAKELPARAM(8, 8));
-        KillTimer(nullptr, materialTimer);
-        drive = nullptr;
-        session.SetMaterialSelectionHandler({});
-        Check(materialMenu.opened == 1 && launchpadMaterialRequests == 1 && IsWindowVisible(launchpad),
-              "material selection returns to the open Launchpad");
-        const POINT empty{bounds.left + 8, bounds.top + 8};
-        Check(WindowFromPoint(empty) == launchpad, "blank full-screen pixels receive pointer input");
-        SendMessageW(launchpad, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(8, 8));
-        SendMessageW(launchpad, WM_LBUTTONUP, 0, MAKELPARAM(8, 8));
-        Check(!IsWindowVisible(launchpad), "clicking blank space dismisses the full-screen launchpad");
+        Check(IsWindowVisible(launchpad) && GetWindowRect(launchpad, &bounds) &&
+              bounds.left > monitor.rcWork.left && bounds.right < monitor.rcWork.right &&
+              bounds.top > monitor.rcWork.top && bounds.bottom < monitor.rcWork.bottom,
+              "the Dock opens the classic small Launchpad inside the monitor work area");
+        SendMessageW(launchpad, WM_CLOSE, 0, 0);
+        Pump(600);
+        Check(!IsWindowVisible(launchpad), "the small Launchpad closes");
 
         for (const std::size_t index : {0u, 1u, 2u, 3u}) {
             const auto slot = DockWindow::Slot(items, index);

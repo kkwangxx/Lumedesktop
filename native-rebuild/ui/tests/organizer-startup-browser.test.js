@@ -18,7 +18,6 @@ test('真实 Edge：收纳开关即时反馈、等待状态、失败回滚与关
       const {page}=fixture;
       try {
         await page.evaluate(()=>{componentFixture.prepare('organizer');componentFixture.navigate('organizer');});
-        await page.locator('[data-action="back"]').click();
         const toggle=page.locator('[data-action="organizer-toggle"]');
         const label=page.locator('[data-organizer-pending]');
         for(const {enabled,fail} of [{enabled:true,fail:true},{enabled:true,fail:false},{enabled:false,fail:false}]) {
@@ -90,7 +89,7 @@ function capacityFixture({language}) {
   }};
 }
 
-test('真实 Edge：中英文桌面搜索的大数量回执解除等待，材质及自动收纳可保存回滚',{
+test('真实 Edge：中英文启动台收纳的大数量回执解除等待，自动收纳可保存回滚',{
   skip:process.env.LUME_UI_BROWSER_TESTS!=='1',timeout:90000,
 },async t=>{
   const harness=await createBrowserHarness(path.join(output,'settings'));
@@ -102,15 +101,15 @@ test('真实 Edge：中英文桌面搜索的大数量回执解除等待，材质
       page.on('response',response=>{if(response.status()>=400)report.failedRequests.push(response.url());});
       try {
         await page.addInitScript(capacityFixture,{language});await page.goto(harness.origin);
-        let collectNew=true,material='liquid-glass';
+        let collectNew=true;
         const checkSettings=async count=>{
           const panel=page.locator('[data-settings-scope="organizer"]');await panel.waitFor();
           assert.doesNotMatch(await panel.textContent(),/已收纳项目|Collected items|\d+ 个项目|\d+ items?/);
           assert.equal(await panel.locator('.setting-row').count(),3);
-          assert.equal(await panel.locator('#organizer-material').count(),1);
+          assert.equal(await panel.locator('#organizer-material').count(),0);
           assert.equal(await panel.locator('[data-action="organizer-collect-new"]').getAttribute('aria-checked'),String(collectNew));
           assert.equal(await panel.locator('[data-action="organizer-reset"]').isEnabled(),true);
-          assert.equal(await panel.locator('.settings-component-title').textContent(),language==='en'?'Desktop search':'桌面搜索');
+          assert.equal(await panel.locator('.settings-component-title').textContent(),language==='en'?'Launchpad collections':'启动台收纳');
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
           await page.evaluate(()=>document.fonts.ready);
           await page.screenshot({path:path.join(harness.output,`${language}-${width}-count-${count}.png`),fullPage:true,animations:'disabled'});
@@ -119,7 +118,6 @@ test('真实 Edge：中英文桌面搜索的大数量回执解除等待，材质
         let enabled=true;
         for(const count of [121,1001,10000]){
           await page.evaluate(count=>organizerCapacityFixture.count(count),count);
-          await page.locator('[data-settings-scope="organizer"] [data-action="back"]').click();
           const toggle=page.locator('[data-action="organizer-toggle"]');await toggle.waitFor();
           assert.equal(await toggle.getAttribute('aria-checked'),String(enabled));
           await toggle.click();
@@ -139,22 +137,13 @@ test('真实 Edge：中英文桌面搜索的大数量回执解除等待，材质
             assert.equal(await toggle.getAttribute('aria-checked'),String(enabled));
           }
           await page.evaluate(()=>organizerCapacityFixture.navigate());await checkSettings(count);
-          const materialControl=page.locator('#organizer-material'),collect=page.locator('[data-action="organizer-collect-new"]');
-          const nextMaterial=material==='liquid-glass'?'frosted-glass':'liquid-glass';
-          await materialControl.click();
-          await page.locator(`[data-select-owner="organizer-material"][data-select-value="${nextMaterial}"]`).click();
-          assert.equal(await page.evaluate(()=>organizerCapacityFixture.commands.at(-1)),`v1|organizer|material|${nextMaterial}`);
-          assert.equal(await materialControl.isDisabled(),true);
-          assert.equal(await collect.isDisabled(),true);
-          await page.evaluate(count=>organizerCapacityFixture.count(count),count);
-          assert.equal(await materialControl.isDisabled(),true,'a compact snapshot cannot settle an outstanding settings write');
-          await page.evaluate(()=>organizerCapacityFixture.reply());material=nextMaterial;
-          assert.equal(await materialControl.isEnabled(),true);
-          assert.equal(await collect.isEnabled(),true);
+          const collect=page.locator('[data-action="organizer-collect-new"]');
           const nextCollect=!collectNew;
           await collect.click();
           assert.equal(await page.evaluate(()=>organizerCapacityFixture.commands.at(-1)),`v1|organizer|collectNew|${nextCollect}`);
           assert.equal(await collect.isDisabled(),true);
+          await page.evaluate(count=>organizerCapacityFixture.count(count),count);
+          assert.equal(await collect.isDisabled(),true,'a snapshot cannot settle an outstanding settings write');
           assert.equal(await page.locator('[data-action="organizer-reset"]').isDisabled(),true);
           await page.evaluate(fail=>organizerCapacityFixture.reply(fail),fail);
           if(!fail)collectNew=nextCollect;
@@ -169,7 +158,7 @@ test('真实 Edge：中英文桌面搜索的大数量回执解除等待，材质
             assert.equal(await collect.isEnabled(),true,'retry with a compact reply unlocks settings');
           }
           await checkSettings(count);
-          report.controls.push({count,material,collectNew,saved:true,failureRollback:fail});
+          report.controls.push({count,collectNew,saved:true,failureRollback:fail});
           report.counts.push({count,enabled,saved:true,failureRollback:fail});
         }
         const messages=await page.evaluate(()=>organizerCapacityFixture.received);
@@ -217,8 +206,6 @@ test('真实 Edge：收纳合并、分开和新建后均可切换到对应组件
       assert.equal(await selected.getAttribute('data-action'),`organizer-instance-${expected.instance}`);
       assert.equal(await title.isVisible(),true);
       assert.equal(await title.textContent(),expected.title);
-      assert.equal(await panel.locator(`#organizer-material-options [data-select-value="${expected.material}"]`)
-        .getAttribute('aria-selected'),'true');
     };
     const selectInstance=async expected=>{
       await selector.locator(`[data-action="organizer-instance-${expected.instance}"]`).click();

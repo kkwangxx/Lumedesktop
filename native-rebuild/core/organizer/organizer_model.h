@@ -21,9 +21,6 @@ enum class Layout { Icons,List };
 enum class Accent { None,Blue,Green,Amber,Rose,Purple };
 enum class Change { Invalid,Unchanged,Changed,Limit };
 enum class DesktopRole { None,Applications,Files };
-inline constexpr int SearchCardWidth = 480, SearchCardHeight = 76;
-inline constexpr int MinSearchCardWidth = 280, MaxSearchCardWidth = 900;
-inline constexpr int MinSearchCardHeight = 46, MaxSearchCardHeight = 128;
 struct Bounds { int x=0,y=0,width=420,height=392; };
 struct Item {
     std::string id,path,name;
@@ -58,7 +55,6 @@ struct Collection {
     // window each, so every window can be tuned on its own.
     int glassSlot=0;
     bool acrylic=false;
-    int searchCardWidth = SearchCardWidth, searchCardHeight = SearchCardHeight;
 };
 inline constexpr int MaxGlassSlot=15;
 // Desktop entries that appear after the desktop was organized go to a

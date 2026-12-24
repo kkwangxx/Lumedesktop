@@ -104,6 +104,14 @@ int main(){
     files.fail=false;Expect(store.Save("organizer.json",state)&&files.data["organizer.json.corrupt"]==before,"invalid primary is isolated before save");
     State decoded;
     {
+        auto legacy=nlohmann::json::parse(encoded);
+        legacy["collections"][0]["searchCardWidth"]=720;
+        legacy["collections"][0]["searchCardHeight"]=96;
+        std::string migrated;
+        Expect(Decode(legacy.dump(),decoded,key)&&Encode(decoded,migrated)&&migrated==encoded,
+            "old search-card geometry is ignored while retaining every collection and setting");
+    }
+    {
         auto scaled=state;scaled.collections.front().iconScale=120;scaled.collections.front().iconSpacing=24;
         scaled.collections.front().showNames=false;scaled.collections.front().bounds=Bounds{0,0,120,216};
         std::string text;Expect(Encode(scaled,text)&&Decode(text,decoded,key)&&decoded.collections.front().iconScale==120&&

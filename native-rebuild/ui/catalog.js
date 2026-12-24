@@ -2,7 +2,6 @@ import { t } from "./localization.js";
 
 export const modules = [
   {id:"dock", title:"Dock", description:"启动台与常用应用", toggle:true},
-  {id:"organizer", title:"桌面搜索", description:"从桌面打开启动台，查找应用和收纳项目", toggle:true},
 ];
 export const widgets = [
   {
@@ -56,7 +55,6 @@ const englishItems = {
   moments: ["Moments", "Put your own photos and videos on the desktop; several take turns."],
   countdown: ["Countdown", "Count down to a day or up from one: a holiday, a birthday, an anniversary."],
   spectrum: ["Audio spectrum", "Show a colourful audio spectrum of whatever your computer is playing."],
-  organizer: ["Desktop search", "Open Launchpad from the desktop to find apps and collections."],
 };
 
 // Translate only built-in catalog entries. Search and host/user records stay untouched.
