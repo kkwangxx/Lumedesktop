@@ -23,6 +23,9 @@ constexpr UINT kInitialBounds=WM_APP+0x581,kDpiRefresh=WM_APP+0x582;
 calendar::Date Today() {SYSTEMTIME t{};GetLocalTime(&t);return {t.wYear,t.wMonth,t.wDay};}
 void DesktopLevel(HWND w) {desktop_level::Place(w,true);}
 CalendarRect BoundsRect(RECT r) {return {static_cast<float>(r.left),static_cast<float>(r.top),static_cast<float>(r.right-r.left),static_cast<float>(r.bottom-r.top)};}
+bool UsesLiveGlass(calendar::Material selection) {
+    return selection==calendar::Material::LiquidGlass||selection==calendar::Material::FrostedGlass;
+}
 struct Neighbors {HWND own;std::vector<CalendarRect> values;std::vector<HWND> handles;};
 BOOL CALLBACK CollectNeighbor(HWND w,LPARAM data) {
     auto& out=*reinterpret_cast<Neighbors*>(data);DWORD pid=0;GetWindowThreadProcessId(w,&pid);
@@ -55,6 +58,7 @@ bool NativeCalendarWindow::Configure(const calendar::Preferences& prefs,bool pre
     if(themeChanged){islandWheelDelta_=0;view_.focus=-1;view_.hover=-1;}
     if(!AgendaPane()){view_.agendaOpen=false;view_.agendaFocus=-1;}
     if(window_) {
+        if(!UsesLiveGlass(prefs.MaterialChoice()))material_.Detach();
         applying_=true;picker_.Close();CancelTodoEditor();
         const auto* geometry=!themeChanged&&!explicitBounds&&!preservePosition&&priorBounds?&*priorBounds:nullptr;
         const bool ok=ApplyBounds((themeChanged&&!preservePosition)||(!geometry&&!prefs.Active()->hasPosition),geometry)&&Paint();applying_=false;
@@ -147,8 +151,7 @@ bool NativeCalendarWindow::Paint() {
     renderState.weather=weather_;
     const auto selection=preferences_.MaterialChoice();
     const bool acrylic=selection==calendar::Material::Acrylic;
-    renderState.materialReady=(selection==calendar::Material::LiquidGlass||
-        selection==calendar::Material::FrostedGlass)&&material_.State()==WidgetMaterialState::Ready;
+    renderState.materialReady=UsesLiveGlass(selection)&&material_.State()==WidgetMaterialState::Ready;
     picker_.SetMaterialReady(renderState.materialReady);
     renderState.todos=&todos_;renderState.time=todoPort_.time;
     widget_snap::SetEdges(window_,renderState.alignedEdges);
@@ -183,7 +186,7 @@ void NativeCalendarWindow::UpdateMaterial() {
     if(!window_||stopping_)return;
     // The "普通" material draws its own opaque panel.
     const auto selection=preferences_.MaterialChoice();
-    if(selection!=calendar::Material::LiquidGlass&&selection!=calendar::Material::FrostedGlass){
+    if(!UsesLiveGlass(selection)){
         if(material_.State()!=WidgetMaterialState::Detached)material_.Detach();
         return;
     }
@@ -414,7 +417,10 @@ LRESULT CALLBACK NativeCalendarWindow::WindowProc(HWND w,UINT message,WPARAM wp,
     if(message==widget_corner::Message()){if(IsWindowVisible(w))self->Paint();return 0;}
     if(message==desktop_level::Message()){if(IsWindowVisible(w))desktop_level::Place(w,false);return 0;}
     switch(message) {
-    case LumeMaterialStatusChangedMessage:{self->Paint();const auto callback=self->onMaterialChanged_;if(callback)callback();return 0;}
+    case LumeMaterialStatusChangedMessage:{
+        if(!UsesLiveGlass(self->preferences_.MaterialChoice()))return 0;
+        self->Paint();const auto callback=self->onMaterialChanged_;if(callback)callback();return 0;
+    }
     case LumeAcrylicChangedMessage:
         if(self->preferences_.MaterialChoice()==calendar::Material::Acrylic)self->Paint();
         return 0;

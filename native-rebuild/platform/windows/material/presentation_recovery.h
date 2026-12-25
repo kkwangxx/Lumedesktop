@@ -2,6 +2,27 @@
 #include <cstdint>
 
 namespace lume_glass {
+// Shared by every scene on the graphics device and updated once per loss.
+// A second loss in the recovery window leaves live glass in fallback until restart.
+class DeviceLossRecovery final {
+public:
+    static constexpr std::uint64_t CooldownMs=8000, RecoveryWindowMs=60000;
+    void Lost(std::uint64_t now) noexcept {
+        if (disabled_) return;
+        disabled_=retryAt_ && (!recreated_ || now-recoveredAt_<RecoveryWindowMs);
+        retryAt_=now+CooldownMs;
+        recreated_=false;
+    }
+    void Recreated(std::uint64_t now) noexcept {
+        if (retryAt_ && !recreated_) { recoveredAt_=now; recreated_=true; }
+    }
+    bool CoolingDown(std::uint64_t now) const noexcept { return now<retryAt_; }
+    bool Disabled() const noexcept { return disabled_; }
+private:
+    bool disabled_=false, recreated_=false;
+    std::uint64_t retryAt_=0, recoveredAt_=0;
+};
+
 // A slow frame alone is not a lost swap chain. Only consecutive full waits on
 // an active surface retire it; a successful slot or a hidden owner resets this.
 class FrameLatencyRecovery final {

@@ -673,7 +673,6 @@ struct GlassCanvas {
   }
   void Register(HWND owner) const {
     SetPropW(window, lume::window_ids::GlassSurfaceOwnerProp, owner);
-    g_glassCaptureRegistry.RegisterSurface(window, owner);
   }
   void Unregister() const {
     RemovePropW(window, lume::window_ids::GlassSurfaceOwnerProp);
@@ -749,7 +748,8 @@ struct GlassCanvas {
   }
 };
 
-bool InitializeAndRun(GlassInstance* glass) {
+bool InitializeAndRun(GlassInstance* glass, std::shared_ptr<GlassCaptureRegistry::Graphics>& graphics) {
+  g_glassCaptureRegistry.CheckGraphicsAvailability();
   SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   LogNative("InitializeAndRun");
   try {
@@ -803,9 +803,9 @@ bool InitializeAndRun(GlassInstance* glass) {
         static_cast<unsigned long>(adapterDescription.AdapterLuid.HighPart),adapterDescription.AdapterLuid.LowPart);
     lume::platform::windows::material_diagnostics::Write("GraphicsAdapter",S_OK,details);
   }
-  std::shared_ptr<GlassCaptureRegistry::Graphics> graphics;
   try { graphics = g_glassCaptureRegistry.AcquireGraphics(adapter.Get()); }
   catch (const winrt::hresult_error& error) {
+    glass->lastError=error.code();
     LogNative("D3D11CreateDevice", error.code()); SignalInitialization(glass, false); return false;
   }
   LogNative("D3D11CreateDevice");
@@ -839,6 +839,7 @@ bool InitializeAndRun(GlassInstance* glass) {
       factory2.Get(), device.Get(), compositionDevice.Get(), bufferWidth, bufferHeight);
   if (SUCCEEDED(compositionResult)) compositionResult = compositionDevice->Commit();
   if (FAILED(compositionResult)) {
+    glass->lastError=compositionResult;
     LogNative("DCompInit", compositionResult);
     SignalInitialization(glass, false); return false;
   }
@@ -946,7 +947,8 @@ bool InitializeAndRun(GlassInstance* glass) {
     // grant retires this scene instead of continuing a now-bordered capture.
     lume_glass::RequireMaterialCaptureAccess();
     ++glass->sceneChecks;
-    const HRESULT deviceState=device->GetDeviceRemovedReason();
+    HRESULT deviceState=graphics->loss.load();
+    if (SUCCEEDED(deviceState)) deviceState=device->GetDeviceRemovedReason();
     if (FAILED(deviceState)) {glass->lastError=deviceState;glass->failed=true;break;}
     if (!IsWindow(glass->owner)) { glass->stop = true; break; }
     const bool ownerVisible = IsWindowVisible(glass->owner) && !IsIconic(glass->owner) &&
@@ -1385,6 +1387,8 @@ bool InitializeAndRun(GlassInstance* glass) {
     }
     frameRecovery.Ready();
     lume::material::LockDispatching(contextLock, lume::window_ids::GlassRestackMessage);
+    if (const auto loss=graphics->loss.load(); FAILED(loss)) {glass->lastError=loss;break;}
+    if (glass->stop) break;
     // Other workers can bind their own constant buffers, samplers and shaders
     // while this worker waits. Restore the entire pipeline, not only its target.
     bindPipeline();
@@ -1498,7 +1502,6 @@ bool InitializeAndRun(GlassInstance* glass) {
     const RECT feedBounds = {renderLeft, renderTop, renderLeft + bufferWidth, renderTop + bufferHeight};
     context->OMSetRenderTargets(0, nullptr, nullptr);
     context->CopyResource(frameCanvas->feedTexture.Get(), frameCanvas->backbuffer.Get());
-    if (!replacingCanvas) g_glassCaptureRegistry.PublishSurface(frameCanvas->window, feedBounds, frameCanvas->feedView.Get());
     if (glass->outputSampleRequested.exchange(false)) {
       // Sample the shader output rather than the input backdrop.
       const int sampleX = (std::max)(0, (std::min)(bufferWidth - 1,
@@ -1518,6 +1521,8 @@ bool InitializeAndRun(GlassInstance* glass) {
     const HRESULT presented = swapChain->Present(0, 0);
     glass->lastError = presented;
     if (FAILED(presented)) break;
+    if (!replacingCanvas) g_glassCaptureRegistry.PublishSurface(frameCanvas->window, feedBounds,
+        frameCanvas->feedView.Get(), graphics);
     const float opacity = glass->opacity.load();
     const POINT visualOrigin{renderLeft - nextCanvas.left, renderTop - nextCanvas.top};
     if (replacingCanvas || visualOrigin.x != presentedOrigin.x || visualOrigin.y != presentedOrigin.y || presentedFrames == 0 || opacity != presentedOpacity) {
@@ -1560,7 +1565,7 @@ bool InitializeAndRun(GlassInstance* glass) {
           flags | SWP_HIDEWINDOW | SWP_NOZORDER);
       if (batch) batch = DeferWindowPos(batch, frameCanvas->window, anchor, 0, 0, 0, 0, flags | SWP_SHOWWINDOW);
       frameCanvas->Register(glass->owner);
-      g_glassCaptureRegistry.PublishSurface(frameCanvas->window, feedBounds, frameCanvas->feedView.Get());
+      g_glassCaptureRegistry.PublishSurface(frameCanvas->window, feedBounds, frameCanvas->feedView.Get(), graphics);
       if (!batch || !EndDeferWindowPos(batch)) { glass->lastError = E_FAIL; break; }
       activeCanvas->Unregister();
       glass->surface = frameCanvas->window;
@@ -1749,18 +1754,29 @@ void Run(GlassInstance* raw) {
   try {
     MaterialApartment apartment;
     while(!raw->stop) {
-      bool retryAllowed=true;
+      bool retryAllowed=true, graphicsDisabled=false;
       raw->readySources=0;raw->desktopIconSources=0;raw->desktopIconReady=0;
       raw->initialized=false;raw->frameReady=false;raw->lastError=S_OK;
-      try {InitializeAndRun(raw);}
+      std::shared_ptr<GlassCaptureRegistry::Graphics> graphics;
+      try {InitializeAndRun(raw,graphics);}
+      catch(const GlassCaptureRegistry::GraphicsUnavailable& e){
+        graphicsDisabled=e.disabled;
+        raw->lastError=e.disabled?DXGI_ERROR_DEVICE_REMOVED:DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
+        SignalInitialization(raw,false);
+      }
       catch(const lume_glass::CaptureCompatibilityFailure& e){raw->lastError=e.error;SignalInitialization(raw,false);retryAllowed=false;}
       catch(const winrt::hresult_error& e){raw->lastError=e.code();SignalInitialization(raw,false);}
       catch(...){raw->lastError=E_FAIL;SignalInitialization(raw,false);}
       const auto captureError = raw->lastError.load();
+      if(graphics){
+        g_glassCaptureRegistry.ReportDeviceLoss(graphics,captureError);
+        g_glassCaptureRegistry.ReleaseGraphics();
+      }
       const auto* persistentFailure = lume_glass::PersistentCaptureFailureDetails(captureError);
       raw->initialized=false;
       raw->scenePixels=0;raw->surfacePixels=0;raw->frameReady=false;
       raw->sources=0;raw->readySources=0;raw->desktopIconSources=0;raw->desktopIconReady=0;
+      if(graphicsDisabled)break;
       if (persistentFailure) {
         lume::platform::windows::material_diagnostics::Write("CaptureUnavailable", captureError, persistentFailure);
         NotifyStatus(raw);

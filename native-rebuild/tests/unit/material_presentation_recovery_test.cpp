@@ -10,6 +10,30 @@ void Check(bool ok,const char* reason){
 }
 }
 int main(){
+    using DeviceRecovery=lume_glass::DeviceLossRecovery;
+    DeviceRecovery device;
+    Check(!device.CoolingDown(0)&&!device.Disabled(),"healthy startup can acquire a shared graphics device");
+    device.Lost(100);
+    Check(device.CoolingDown(100+DeviceRecovery::CooldownMs-1)&&!device.Disabled(),
+          "the first loss holds every material worker in fallback during the cooldown");
+    const auto retryAt=100+DeviceRecovery::CooldownMs;
+    Check(!device.CoolingDown(retryAt),"one shared recreation is allowed after the cooldown");
+    device.Recreated(retryAt);
+    device.Lost(retryAt+5000);
+    Check(device.Disabled(),"a second loss soon after recreation disables live glass for the process");
+    Check(device.Disabled()&&!device.CoolingDown(retryAt+DeviceRecovery::RecoveryWindowMs),
+          "reopening a widget after the cooldown cannot clear repeated device loss");
+
+    DeviceRecovery stable;
+    stable.Lost(100);
+    stable.Recreated(retryAt);
+    stable.Recreated(retryAt+DeviceRecovery::RecoveryWindowMs-200);
+    stable.Lost(retryAt+DeviceRecovery::RecoveryWindowMs);
+    Check(!stable.Disabled(),"a later clean reopen does not extend the first recovery window");
+    const auto secondRetry=retryAt+DeviceRecovery::RecoveryWindowMs+DeviceRecovery::CooldownMs;
+    stable.Lost(secondRetry);
+    Check(stable.Disabled(),"device loss while recreating the device also ends automatic recovery");
+
     lume_glass::FrameLatencyRecovery frames;
     Check(!frames.TimedOut(true),"one full timeout is tolerated");
     Check(!frames.TimedOut(true),"two full timeouts are tolerated");

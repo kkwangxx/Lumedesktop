@@ -107,7 +107,7 @@ class GlassScene {
       GetClassNameW(hwnd, name, ARRAYSIZE(name));
       if (wcscmp(name, L"LumeNativeGlassSurfaceV3") == 0 && !surfaceOwner) continue;
       const bool nativeSurface = surfaceOwner != nullptr;
-      const auto surface = nativeSurface ? g_glassCaptureRegistry.Surface(hwnd) : nullptr;
+      const auto surface = nativeSurface ? g_glassCaptureRegistry.Surface(hwnd, graphics) : nullptr;
       // Native surfaces are composited from their shared output, not captured
       // through WGC. Until published, use the transparent owner temporarily.
       if (nativeSurface && (!surface || !surface->view)) continue;
@@ -208,14 +208,6 @@ public:
   unsigned stalledRenders = 0;
   static constexpr unsigned kStallRenders = 60;  // ~1 s at 60 Hz
   bool CaptureStalled() const { return stalledRenders >= kStallRenders; }
-  ~GlassScene() {
-    layers.clear();
-    if (graphics) {
-      g_glassCaptureRegistry.ReleaseGraphics();
-      graphics.reset();
-    }
-  }
-
   bool Initialize(const std::shared_ptr<Graphics>& sharedGraphics, const std::shared_ptr<lume_glass::WakeSignal>& wakeSignal,
       int x, int y, int w, int h) {
     left = x; top = y; width = w; height = h;
